@@ -1,0 +1,22 @@
+{
+  "name": "solana-quantum-map",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A living star map of Solana Improvement Documents.",
+  "author": "beautyofhelin",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "refresh": "node scripts/refresh.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "three": "0.172.0"
+  },
+  "devDependencies": {
+    "vite": "6.4.6"
+  }
+}

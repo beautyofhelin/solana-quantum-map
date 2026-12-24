@@ -1,0 +1,61 @@
+{
+  "members": [
+    {
+      "id": "0759",
+      "contribution": "Lets a transaction be signed with ML-DSA-44, not only Ed25519.",
+      "reason": "SIMD-0759 proposes a v2 transaction format with typed signers and names ML-DSA-44 as the first additional signature scheme. Its motivation is that transactions today depend on Ed25519, and that post-quantum PDA wallets can be blocked if an Ed25519 fee payer is forged. The document discusses other post-quantum schemes and chooses ML-DSA-44 as the standardized scheme it considers practical within transaction size limits."
+    },
+    {
+      "id": "0772",
+      "contribution": "Adds an optional post-quantum finality signal to Alpenglow.",
+      "reason": "SIMD-0772 is titled Post-Quantum Consensus Safety. It proposes that validators register ML-DSA-44 public keys and broadcast ML-DSA-44 finalization votes, so verifiers can opt in to a post-quantum finality signal if BLS certificates were forged. The document says the proposal addresses finality safety only."
+    },
+    {
+      "id": "0791",
+      "contribution": "Leaves more room in a transaction for a large ML-DSA-44 signature.",
+      "reason": "SIMD-0791 raises the v1 and v2 transaction size limit from 8192 to 12288 bytes. The motivation says a 12 KiB limit leaves roughly 8 KiB for the message in a v2 transaction with a single ML-DSA-44 typed signature, and the conformance section tests an ML-DSA-44 signer against that limit."
+    }
+  ],
+  "reviewedAndExcluded": [
+    {
+      "id": "0714",
+      "reason": "SIMD-0714 proposes SVM vector intrinsics. The document mentions post-quantum signature verification and uses Falcon-512 verification as a benchmark workload. The proposal itself is about vector instructions, not a change to post-quantum security or signatures."
+    },
+    {
+      "id": "0709",
+      "reason": "SIMD-0709 defines a process for SIMDs that add cryptographic syscalls in general, including elliptic curves, pairings, hashing, and signature verification. It is not specifically about post-quantum security or signatures."
+    },
+    {
+      "id": "0742",
+      "reason": "SIMD-0742 raises the v1 transaction size limit to 8192 bytes. Its stated motivation is room for up to 128 accounts. Later post-quantum documents cite the larger limit as useful, but SIMD-0742 itself is not about post-quantum security or signatures."
+    },
+    {
+      "id": "0296",
+      "reason": "SIMD-0296 proposes a larger transaction size for several use cases, including ZK proofs, Winternitz one-time signatures, nested multisig, and BLS. It is a size-limit proposal, not a post-quantum security proposal."
+    },
+    {
+      "id": "0326",
+      "reason": "SIMD-0326 proposes Alpenglow consensus. SIMD-0772 depends on it, but Alpenglow as specified here is not a post-quantum signature proposal."
+    },
+    {
+      "id": "0385",
+      "reason": "SIMD-0385 defines the v1 transaction format. SIMD-0759 extends that format, but SIMD-0385 itself is not about post-quantum signatures."
+    },
+    {
+      "id": "0215",
+      "reason": "SIMD-0215 introduces an Accounts Lattice Hash using lattice-based homomorphic hashing. That is a hash construction for account state, not post-quantum signatures or post-quantum security of consensus."
+    },
+    {
+      "id": "0220",
+      "reason": "SIMD-0220 uses the Accounts Lattice Hash as the snapshot hash. It is unrelated to post-quantum signatures."
+    },
+    {
+      "id": "0223",
+      "reason": "SIMD-0223 removes the Accounts Delta Hash after the Accounts Lattice Hash. It is unrelated to post-quantum signatures."
+    },
+    {
+      "id": "0599",
+      "reason": "SIMD-0599 mentions the lattice hash while discussing inactive stake in epoch rewards. It is unrelated to post-quantum signatures."
+    }
+  ]
+}

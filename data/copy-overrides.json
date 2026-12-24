@@ -1,0 +1,62 @@
+{
+  "0001": {
+    "explanation": "This living document describes how a Solana Improvement Document is proposed, reviewed, and moved through statuses such as Draft, Review, Accepted, Implemented, and Activated.",
+    "whyItMatters": "The document says the process exists so design issues can be found early, the community can be told about a change, and the reasons for past decisions stay on record. A proposal in this process is a design document. Being written down is not the same as being accepted or activated."
+  },
+  "0007": {
+    "explanation": "This living document sets three levels of access to the proposal repository: Triage, Write, and Maintain. Each level needs vouchers from people who already have access.",
+    "whyItMatters": "The repository uses this policy to decide who can triage, edit, and maintain proposals. It is a process document, not a change to the Solana network."
+  },
+  "0714": {
+    "explanation": "This proposal describes native vector instructions and 16 vector registers for the Solana virtual machine, so programs can do the same arithmetic on many values at once.",
+    "whyItMatters": "The document says some workloads, including post-quantum signature verification, hashing, and field arithmetic, are expensive today because the virtual machine has no vector instructions. The proposal is about those instructions. It is not itself a post-quantum signature scheme."
+  },
+  "0759": {
+    "explanation": "This proposal describes a v2 transaction format in which a signer can use a named signature scheme. The first extra scheme is ML-DSA-44, a post-quantum signature standard. Today, Solana transactions rely on Ed25519 signatures.",
+    "whyItMatters": "The document says a forged Ed25519 fee-payer signature could drain or lock that fee payer, and could block a wallet that otherwise uses a post-quantum scheme. The proposal would let a typed signer pay fees and authorize a transaction."
+  },
+  "0772": {
+    "explanation": "This proposal describes an optional post-quantum finality signal for Alpenglow. Validators would register ML-DSA-44 keys and, after a block is already finalized, sign an extra finalization vote. Verifiers could wait for enough of those votes before treating the block as post-quantum finalized.",
+    "whyItMatters": "The document says that if an attacker forged an Alpenglow BLS certificate, some services might credit a deposit before validators noticed the conflict. The extra signal is meant for that case. The proposal covers safety of the signal, not liveness."
+  },
+  "0791": {
+    "explanation": "This proposal raises the maximum size of v1 and v2 transactions from 8192 bytes to 12288 bytes.",
+    "whyItMatters": "The document says a 12 KiB limit would leave roughly 8 KiB for the message when a v2 transaction carries one ML-DSA-44 signature, which is much larger than an Ed25519 signature."
+  },
+  "0153": {
+    "explanation": "This proposal replaces a zero-knowledge proof program built only for the SPL Token program with a more general program called the ZK ElGamal Proof program, which other applications can use.",
+    "whyItMatters": "The document says the old program contained instructions tailored to confidential transfers and withdrawals in the SPL Token program. The replacement is meant to be application independent."
+  },
+  "0215": {
+    "explanation": "This proposal adds Accounts Lattice Hash, a hash of the whole account state that can be updated quickly when accounts change.",
+    "whyItMatters": "The document says the goal is to put a hash of all accounts in every block, instead of hashing only the accounts changed in that block, and to remove the Epoch Accounts Hash. It describes this as a way to scale toward billions of accounts."
+  },
+  "0266": {
+    "explanation": "This proposal replaces the current SPL Token program with a compute-unit optimized program called p-token.",
+    "whyItMatters": "The document says about 10% of block compute units are used by Token program instructions. Using fewer compute units would leave more block space for other transactions."
+  },
+  "0296": {
+    "explanation": "This proposal argues that Solana’s older transaction size limit is too small and that QUIC networking can carry larger transactions than the original 1280-byte packet size.",
+    "whyItMatters": "The document says the 1232-byte transaction limit is too small for many developer uses, including cases that need more signatures or more data."
+  },
+  "0326": {
+    "explanation": "This proposal would change Solana’s core consensus from the current Proof-of-History and TowerBFT design to Alpenglow, specifically the Votor parts of Alpenglow.",
+    "whyItMatters": "The document says TowerBFT has a finality time of 12.8 seconds and does not have a security proof. It says Alpenglow is meant to improve resilience and performance."
+  },
+  "0385": {
+    "explanation": "This proposal defines the v1 transaction format, replacing limits in the older v0 and legacy formats.",
+    "whyItMatters": "The document says the live v0 and legacy formats have limitations that slow ingestion and make some developer features hard to support."
+  },
+  "0742": {
+    "explanation": "This proposal raises the maximum size of a v1 transaction from 4096 bytes to 8192 bytes behind a new feature gate.",
+    "whyItMatters": "The document says the main reason is to leave room for up to 128 accounts in a v1 transaction, because 128 addresses of 32 bytes already fill the 4096-byte limit."
+  },
+  "0048": {
+    "explanation": "This proposal would have added a native program to verify signatures made on the secp256r1 curve, similar to existing support for secp256k1 and Ed25519.",
+    "whyItMatters": "The document describes a native program for secp256r1 signatures, similar to existing support for secp256k1 and Ed25519."
+  },
+  "0506": {
+    "explanation": "This proposal described moving Agave’s secp256k1 signature checks from one software library to another. The document says the change was specific to the Agave validator client.",
+    "whyItMatters": "The document says the change was specific to the Agave validator client."
+  }
+}

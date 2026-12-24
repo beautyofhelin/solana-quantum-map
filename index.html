@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Solana Quantum Map</title>
+    <meta
+      name="description"
+      content="A living star map of Solana Improvement Documents. Each proposal is a star. Status is light. An independent community project, not affiliated with the Solana Foundation."
+    />
+    <meta property="og:title" content="Solana Quantum Map" />
+    <meta
+      property="og:description"
+      content="Every Solana Improvement Document as a star. Status is light. Post-quantum proposals form a constellation."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="./og.jpg" />
+    <meta property="og:image:type" content="image/jpeg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Solana Quantum Map" />
+    <meta
+      name="twitter:description"
+      content="A living 3D galaxy of Solana Improvement Documents. Independent community project."
+    />
+    <meta name="twitter:image" content="./og.jpg" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="alternate" type="application/atom+xml" title="Solana Quantum Map recent changes" href="./feed.xml" />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <script>
+      const boot = new URLSearchParams(location.search);
+      if (boot.get("clean") === "1" || boot.get("demo") === "1") document.body.classList.add("clean");
+      if (boot.get("film") === "1") document.body.classList.add("film");
+    </script>
+    <a class="skip" href="#star-list">Skip to the proposal list</a>
+    <canvas id="sky" aria-hidden="true"></canvas>
+
+    <div id="app">
+      <header class="top">
+        <div class="brand">
+          <p class="eyebrow">Independent community project</p>
+          <h1>Solana Quantum Map</h1>
+        </div>
+        <div class="tools">
+          <label class="search">
+            <span class="sr">Search proposals</span>
+            <input id="search" type="search" placeholder="Search number, title, author" autocomplete="off" />
+          </label>
+          <button type="button" id="quantum-btn">Quantum constellation</button>
+          <button type="button" id="trail-btn">Quantum trail</button>
+          <button type="button" id="changes-btn">Recent changes</button>
+          <button type="button" id="storm-btn" class="storm-btn">Quantum Storm</button>
+          <button type="button" id="sound-btn" aria-pressed="false">Sound off</button>
+          <button type="button" id="list-btn" aria-pressed="false">List</button>
+          <button type="button" id="clean-btn" aria-pressed="false">Hide interface</button>
+        </div>
+      </header>
+
+      <p id="hook-line" class="hook-line">Every proposal is a star. Light is status.</p>
+      <div id="opening" class="opening">
+        <p class="eyebrow">Independent community project</p>
+        <h2>Every proposal is a star.</h2>
+        <p>Light is the document’s status. Click a star to read what it proposes, and which other proposals it names.</p>
+        <button type="button" id="opening-skip">Skip</button>
+      </div>
+      <div id="demo-open" class="demo-open" hidden>
+        <p class="eyebrow">Independent community project</p>
+        <h2>Solana Quantum Map</h2>
+      </div>
+      <p id="clean-date" class="clean-date" hidden></p>
+      <div id="storm-labels" class="storm-labels" hidden></div>
+      <div id="constellation-labels" class="constellation-labels" hidden></div>
+
+      <aside class="legend" aria-label="Status legend">
+        <p class="legend-title">Status as light</p>
+        <div id="legend" class="legend-list"></div>
+        <p class="legend-note">A document in the repository is not automatically accepted or live.</p>
+      </aside>
+
+      <section id="time" class="time" aria-label="Time machine">
+        <button type="button" id="play-btn" aria-pressed="false">Play</button>
+        <label class="scrub">
+          <span class="sr">Replay proposals by date</span>
+          <input id="scrub" type="range" min="0" max="1000" value="1000" />
+        </label>
+        <p id="time-label">All proposals</p>
+      </section>
+
+      <article id="card" class="card" hidden>
+        <button type="button" class="card-close" id="card-close" aria-label="Close star card">Close</button>
+        <p id="card-kicker" class="kicker"></p>
+        <h2 id="card-title"></h2>
+        <dl class="meta">
+          <div><dt>Authors</dt><dd id="card-authors"></dd></div>
+          <div><dt>Status</dt><dd id="card-status"></dd></div>
+          <div><dt>Created</dt><dd id="card-created"></dd></div>
+        </dl>
+        <p id="card-status-meaning" class="status-meaning"></p>
+        <h3>What it proposes</h3>
+        <p id="card-explanation"></p>
+        <h3>Why it matters</h3>
+        <p id="card-why"></p>
+        <div id="card-quantum" hidden>
+          <h3>Why it is in the quantum constellation</h3>
+          <p id="card-quantum-reason"></p>
+        </div>
+        <div id="card-trail" hidden>
+          <h3>Quantum trail</h3>
+          <div id="card-trail-notes"></div>
+        </div>
+        <h3>Declared links</h3>
+        <ul id="card-declared"></ul>
+        <h3>Stated by other documents</h3>
+        <ul id="card-stated"></ul>
+        <h3>Mentioned in the text</h3>
+        <ul id="card-mentions"></ul>
+        <p><a id="card-link" href="#" target="_blank" rel="noopener noreferrer">Open the original document</a></p>
+        <p><button type="button" id="copy-link">Copy link to this star</button></p>
+      </article>
+
+      <section id="changes" class="panel" hidden>
+        <div class="list-head">
+          <h2>Recent changes</h2>
+          <button type="button" id="changes-close">Close</button>
+        </div>
+        <p class="panel-note">Each entry comes from the source repository git history or an open pull request. A change is not a claim that a proposal is accepted or live.</p>
+        <div class="range" role="group" aria-label="Change window">
+          <button type="button" data-days="7" aria-pressed="false">7 days</button>
+          <button type="button" data-days="30" aria-pressed="true">30 days</button>
+          <button type="button" data-days="90" aria-pressed="false">90 days</button>
+        </div>
+        <ol id="changes-items"></ol>
+      </section>
+
+      <section id="trail" class="panel" hidden>
+        <div class="list-head">
+          <h2>Quantum trail</h2>
+          <button type="button" id="trail-close">Close</button>
+        </div>
+        <p class="panel-note">What each linked proposal would change, its current document status, and what that document itself says is still open or required. No readiness score is calculated.</p>
+        <div id="trail-items"></div>
+      </section>
+
+      <section id="star-list" class="list" hidden>
+        <div class="list-head">
+          <h2>Proposals</h2>
+          <p id="list-count"></p>
+        </div>
+        <ol id="list-items"></ol>
+      </section>
+
+      <div id="storm-layer" class="storm-layer" hidden>
+        <p class="illustration">Illustration, not a live event</p>
+        <p id="storm-caption" class="storm-caption"></p>
+        <p class="storm-truth" id="storm-truth">This picture does not mean Solana is under attack or already quantum-safe.</p>
+      </div>
+
+      <div id="film-caption" class="film-caption" hidden>
+        <p id="film-kicker" class="eyebrow"></p>
+        <h2 id="film-title"></h2>
+        <p id="film-sub"></p>
+      </div>
+
+      <div id="title-card" class="title-card" hidden>
+        <p class="eyebrow">Independent community project</p>
+        <h2>Solana Quantum Map</h2>
+        <p>A living star map of Solana’s future proposals.</p>
+      </div>
+
+      <footer class="foot">
+        <p>
+          Independent community project. Not affiliated with or endorsed by the Solana Foundation.
+          Source:
+          <a href="https://github.com/solana-foundation/solana-improvement-documents" target="_blank" rel="noopener noreferrer">solana-improvement-documents</a>.
+          Data updated <time id="updated"></time>.
+          <a href="./data/changes-feed.json">JSON feed</a>
+          ·
+          <a href="./feed.xml">Atom feed</a>
+        </p>
+        <p id="counts"></p>
+      </footer>
+    </div>
+
+    <div id="no-webgl" class="no-webgl" hidden>
+      <h1>Solana Quantum Map</h1>
+      <p>This device cannot draw the 3D galaxy. The proposal list below still works.</p>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
