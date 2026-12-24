@@ -104,6 +104,10 @@ npm run dev
 
 To host your own copy, turn GitHub Pages on once: in the repository settings, open Pages and set the source to GitHub Actions.
 
+## Contact
+
+Questions or corrections: open an issue, or write to beautyofhelin@gmail.com.
+
 ## Credits
 
 Proposal documents: [solana-foundation/solana-improvement-documents](https://github.com/solana-foundation/solana-improvement-documents).
