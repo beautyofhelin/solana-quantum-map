@@ -1,0 +1,146 @@
+name: Refresh proposal snapshot
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh-snapshot
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Use Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install pinned dependencies
+        run: npm ci
+
+      - name: Refresh the snapshot
+        run: npm run refresh
+
+      - name: Refuse an empty snapshot
+        run: |
+          test -s public/data/galaxy.json
+          test -s public/data/manifest.json
+          test -s public/data/changes.json
+          test -s public/data/changes-feed.json
+          test -s public/feed.xml
+          node -e "const s=require('./public/data/galaxy.json'); if(!s.proposals||s.proposals.length<20) { console.error('Snapshot is empty or too small.'); process.exit(1); }"
+          node -e "const h=require('./public/data/changes.json'); if(!h.events||!h.events.length) { console.error('Change history is empty.'); process.exit(1); }"
+
+      - name: Run tests
+        run: npm test
+
+      - name: Commit the snapshot only when the data changed
+        id: commit
+        run: |
+          git add public/data/galaxy.json public/data/manifest.json public/data/changes.json public/data/changes-feed.json public/feed.xml
+          if git diff --cached --quiet; then
+            echo "Snapshot data is unchanged."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "beautyofhelin"
+          git config user.email "290999324+beautyofhelin@users.noreply.github.com"
+          git commit -m "Refresh the proposal snapshot"
+          git push
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy the refreshed site
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main
+
+      - name: Keep the last good snapshot if the run fails
+        if: failure()
+        run: |
+          git checkout -- public/data/galaxy.json public/data/manifest.json public/data/changes.json public/data/changes-feed.json public/feed.xml || true
+          {
+            echo "## Proposal snapshot refresh failed"
+            echo
+            echo "The last good snapshot was kept. No empty or partial data was committed, and the published site was not replaced."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
