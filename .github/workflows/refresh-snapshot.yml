@@ -32,6 +32,8 @@ jobs:
         run: npm ci
 
       - name: Refresh the snapshot
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: npm run refresh
 
       - name: Refuse an empty snapshot
