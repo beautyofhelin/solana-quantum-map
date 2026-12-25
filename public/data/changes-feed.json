@@ -3,8 +3,19 @@
   "description": "New proposals, status changes, and merges recorded from the source repository. This feed does not say that a proposal is accepted or live.",
   "siteUrl": "https://beautyofhelin.github.io/solana-quantum-map",
   "siteUrlNote": null,
-  "updated": "2026-12-23T22:06:42.700Z",
+  "updated": "2026-12-25T11:26:15.515Z",
   "items": [
+    {
+      "id": "pull-request-opened|0792||792|2026-12-25||",
+      "title": "SIMD-0792 is an open pull request",
+      "date": "2026-12-25",
+      "kind": "pull-request-opened",
+      "proposalId": "0792",
+      "summary": "Pull request #792 adds this proposal file and has not been merged.",
+      "sourceUrl": "https://github.com/solana-foundation/solana-improvement-documents/pull/792",
+      "commitUrl": null,
+      "siteUrl": "https://beautyofhelin.github.io/solana-quantum-map/?simd=0792"
+    },
     {
       "id": "merged|0674|2a456ae23ad34c6e5855b9548a8646a3af6ea822|674|2026-12-23||",
       "title": "SIMD-0674 was merged into the repository",

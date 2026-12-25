@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-24T15:46:44.502Z",
+  "generatedAt": "2026-12-25T11:26:15.518Z",
   "repositoryFiles": [
     "proposals/0001-simd-process.md",
     "proposals/0007-access-policy.md",
@@ -158,6 +158,11 @@
     "proposals/0772-post-quantum-consensus-safety.md"
   ],
   "openPullRequestFiles": [
+    {
+      "id": "0792",
+      "file": "proposals/0792-message-hash-entry-leaves.md",
+      "pullRequest": 792
+    },
     {
       "id": "0791",
       "file": "proposals/0791-increase-txv1-and-txv2-size-limit.md",

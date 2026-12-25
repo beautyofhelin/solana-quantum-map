@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-24T15:46:44.502Z",
+  "generatedAt": "2026-12-25T11:26:15.518Z",
   "source": {
     "repository": "https://github.com/solana-foundation/solana-improvement-documents",
     "branch": "main",
     "licenseNote": "The source repository does not publish a license file for the proposal documents. GitHub reports no repository license. This project does not republish those documents. Cards use short summaries written from the source text and link to the original. The tooling package.json in that repository declares ISC; that declaration is not treated as a license for the proposal texts."
   },
   "counts": {
-    "total": 163,
+    "total": 164,
     "repository": 155,
-    "openPullRequests": 8
+    "openPullRequests": 9
   },
   "statuses": {
     "Living": 2,
@@ -19,7 +19,7 @@
     "Accepted": 3,
     "Review": 36,
     "Idea": 14,
-    "Open PR · Idea": 2,
+    "Open PR · Idea": 3,
     "Draft": 13,
     "Open PR · Review": 1,
     "Open PR · Draft": 4,
@@ -8612,6 +8612,14 @@
           "source": "other-document",
           "present": true,
           "targetId": "0791"
+        },
+        {
+          "id": "0792",
+          "title": "Message Hash Entry Leaves",
+          "kind": "depends-on",
+          "source": "other-document",
+          "present": true,
+          "targetId": "0792"
         }
       ],
       "related": [
@@ -8692,6 +8700,56 @@
           "id": "0759",
           "kind": "extends",
           "source": "front-matter",
+          "title": "Typed Transaction Signers",
+          "present": true,
+          "targetId": "0759"
+        }
+      ]
+    },
+    {
+      "id": "0792",
+      "simd": "0792",
+      "file": "proposals/0792-message-hash-entry-leaves.md",
+      "title": "Message Hash Entry Leaves",
+      "authors": [
+        "Dean Little (Blueshift)",
+        "Andrew Fitzgerald (Anza)"
+      ],
+      "status": "Idea",
+      "statusMeaning": "An early proposal. The SIMD process describes Idea as the stage before a formal draft.",
+      "created": "2026-12-24",
+      "category": "Standard",
+      "type": "Core",
+      "origin": "open-pr",
+      "pullRequest": {
+        "number": 792,
+        "draft": false,
+        "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/792",
+        "title": "SIMD-0792: Message Hash Entry Leaves",
+        "opened": "2026-12-25"
+      },
+      "sourceUrl": "https://github.com/solana-foundation/solana-improvement-documents/pull/792",
+      "explanation": "According to the document: Entries commit to their transactions with one Merkle leaf per transaction, derived from its existing message hash, instead of one leaf per signature.",
+      "whyItMatters": "According to the document: Today each entry hashes every signature of every transaction into its Merkle tree. Because blockhashes and bank hashes depend on entry hashes, archives must keep every signature to recompute them or to prove a transaction's inclusion, even though signature integrity is already covered by Alpenglow's block ID.",
+      "copyFallback": false,
+      "quantum": false,
+      "declared": [
+        {
+          "id": "0759",
+          "kind": "depends-on",
+          "source": "dependencies",
+          "title": "Typed Transaction Signers",
+          "present": true,
+          "targetId": "0759"
+        }
+      ],
+      "mentions": [],
+      "statedBy": [],
+      "related": [
+        {
+          "id": "0759",
+          "kind": "depends-on",
+          "source": "dependencies",
           "title": "Typed Transaction Signers",
           "present": true,
           "targetId": "0759"

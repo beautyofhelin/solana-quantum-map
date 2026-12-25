@@ -1,7 +1,19 @@
 {
-  "generatedAt": "2026-12-23T22:06:42.700Z",
+  "generatedAt": "2026-12-25T11:26:15.515Z",
   "source": "https://github.com/solana-foundation/solana-improvement-documents",
   "events": [
+    {
+      "kind": "pull-request-opened",
+      "proposalId": "0792",
+      "date": "2026-12-25",
+      "commit": null,
+      "pullRequest": 792,
+      "title": "SIMD-0792 is an open pull request",
+      "detail": "Pull request #792 adds this proposal file and has not been merged.",
+      "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/792",
+      "commitUrl": null,
+      "id": "pull-request-opened|0792||792|2026-12-25||"
+    },
     {
       "kind": "merged",
       "proposalId": "0674",
