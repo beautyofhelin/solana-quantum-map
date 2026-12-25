@@ -126,6 +126,9 @@ function openCard(id) {
   state.selected = id;
   setParam(id);
   if (state.list) setList(false);
+  // One view at a time: an open changes or trail panel would show beside or above the card.
+  setChanges(false);
+  setTrail(false);
   $("card").hidden = false;
   document.body.classList.add("card-open");
   $("card-kicker").textContent = labelFor(proposal);
@@ -295,8 +298,12 @@ function setList(on) {
   document.body.classList.toggle("list-mode", on);
   $("star-list").hidden = !on;
   $("list-btn").setAttribute("aria-pressed", on ? "true" : "false");
-  if (on) renderList();
-  else $("star-list").style.bottom = "";
+  if (on) {
+    setChanges(false);
+    setTrail(false);
+    if (state.selected) closeCard();
+    renderList();
+  } else $("star-list").style.bottom = "";
   if (state.galaxy?.constellationIds) placeConstellationLabels();
 }
 
@@ -370,6 +377,61 @@ function placeConstellationLabels() {
   separateLabels(shown);
   keepLabelsClearOfLegend(shown);
   separateLabels(shown);
+  liftLabelsAboveTimeBar(shown);
+  dropLabelsBelowHeader(shown);
+  stackLabelsClearOfEachOther(shown);
+  // Stacking moves the upper label of a touching pair up, which can push it back under the header.
+  dropLabelsBelowHeader(shown);
+}
+
+/** Moves a constellation label down when the header would cover it. */
+/** Stacks constellation labels upward when lifting or dropping them left two on the same spot. */
+function stackLabelsClearOfEachOther(labels) {
+  const gap = 6;
+  const hits = (a, b) => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
+  for (let pass = 0; pass < 12; pass += 1) {
+    let moved = false;
+    for (let i = 0; i < labels.length; i += 1) {
+      for (let j = i + 1; j < labels.length; j += 1) {
+        const a = labels[i];
+        const b = labels[j];
+        if (!hits(a.getBoundingClientRect(), b.getBoundingClientRect())) continue;
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        const upper = rb.top + rb.height / 2 >= ra.top + ra.height / 2 ? a : b;
+        const lower = upper === a ? b : a;
+        const shift = upper.getBoundingClientRect().bottom + gap - lower.getBoundingClientRect().top;
+        upper.style.top = `${Number.parseFloat(upper.style.top) - Math.max(shift, 4)}px`;
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+}
+
+function dropLabelsBelowHeader(labels) {
+  const top = document.querySelector(".top");
+  if (!top || !top.checkVisibility({ visibilityProperty: true })) return;
+  const edge = top.getBoundingClientRect().bottom;
+  for (const label of labels) {
+    const r = label.getBoundingClientRect();
+    if (r.top >= edge + 4) continue;
+    label.style.top = `${Number.parseFloat(label.style.top) + (edge + 4 - r.top)}px`;
+  }
+}
+
+/** Moves a constellation label up when the time bar would cover it. */
+function liftLabelsAboveTimeBar(labels) {
+  const time = document.querySelector(".time");
+  if (!time || !time.checkVisibility({ visibilityProperty: true })) return;
+  const bar = time.getBoundingClientRect();
+  if (bar.height <= 0) return;
+  for (const label of labels) {
+    const r = label.getBoundingClientRect();
+    const overlaps = r.left < bar.right + 4 && bar.left < r.right + 4 && r.bottom > bar.top - 4;
+    if (!overlaps) continue;
+    label.style.top = `${Number.parseFloat(label.style.top) - (r.bottom - bar.top + 4)}px`;
+  }
 }
 
 function separateLabels(shown) {
@@ -536,6 +598,10 @@ function placeStormLabels() {
     label.style.left = `${rect.left}px`;
     label.style.top = `${rect.top}px`;
     label.style.transform = "none";
+    // With enlarged text on a short screen no spot fits above the caption; hide the box rather than
+    // draw it over the caption, which repeats the same proposal title.
+    const cap = captionTop();
+    label.style.visibility = cap != null && rect.bottom > cap - 4 ? "hidden" : "";
   }
 }
 
@@ -896,14 +962,35 @@ function scheduleFrame() {
  * Also covers the canvas from the top of the Play bar (or the footer) down, so no piece of the galaxy
  * shows between the bar and the footer or behind the footer text. Clean view and storm keep the full canvas.
  */
+function markKeyOverHead() {
+  const legend = document.querySelector(".legend");
+  const body = $("legend-body");
+  const top = document.querySelector(".top");
+  let over = false;
+  if (legend?.classList.contains("is-open") && body && top && compactLegend()) {
+    // Measure the header even while it is hidden, so the class does not flip back and forth.
+    const wasHidden = document.body.classList.contains("key-over-head");
+    if (wasHidden) document.body.classList.remove("key-over-head");
+    let edge = top.getBoundingClientRect().bottom;
+    const hook = document.querySelector(".hook-line");
+    if (hook && hook.getBoundingClientRect().height > 0 && getComputedStyle(hook).display !== "none") {
+      edge = Math.max(edge, hook.getBoundingClientRect().bottom);
+    }
+    over = body.getBoundingClientRect().top < edge - 1;
+  }
+  document.body.classList.toggle("key-over-head", over);
+}
+
 function fitMapFrame() {
   const root = document.documentElement;
   const time = document.querySelector(".time");
   const foot = document.querySelector(".foot");
   const H = window.innerHeight;
   const W = window.innerWidth;
-  if (time) root.style.setProperty("--time-top", Math.max(0, Math.round(H - time.getBoundingClientRect().top)) + "px");
+  // The Play bar sits on --foot-h, so measure the footer first; otherwise a taller footer (larger text)
+  // moves the Play bar after it was measured and the status key stays where the bar now is.
   if (foot) root.style.setProperty("--foot-h", Math.max(0, Math.round(H - foot.getBoundingClientRect().top)) + "px");
+  if (time) root.style.setProperty("--time-top", Math.max(0, Math.round(H - time.getBoundingClientRect().top)) + "px");
   const shown = (el) => el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getBoundingClientRect().height > 0;
   const film = document.body.classList.contains("film");
   const cover = document.getElementById("sky-cover");
@@ -938,6 +1025,7 @@ function fitMapFrame() {
   if (shown(time)) bottom = time.getBoundingClientRect().top;
   else if (shown(foot)) bottom = foot.getBoundingClientRect().top;
   galaxy.fitHome({ top, bottom, left: 0, right: W });
+  markKeyOverHead();
 }
 
 function bindUi() {
@@ -1084,6 +1172,8 @@ function setChanges(on) {
   $("changes").hidden = !on;
   if (on) {
     setTrail(false);
+    if (state.list) setList(false);
+    if (state.selected) closeCard();
     renderChanges();
   } else {
     state.galaxy?.setPulse([]);
@@ -1094,6 +1184,8 @@ function setTrail(on) {
   $("trail").hidden = !on;
   if (on) {
     setChanges(false);
+    if (state.list) setList(false);
+    if (state.selected) closeCard();
     renderTrail();
   }
 }

@@ -91,6 +91,39 @@ export function layoutProposals(proposals) {
       }
     }
   }
+  // Two open pull requests from the same days can land almost on the same spot of the outer ring,
+  // so their diamond outlines sit on each other. Lift or lower such a pair apart, keeping each
+  // one's place on the ring, until the outlines no longer touch from any viewing angle.
+  const openItems = laid.filter((item) => item.proposal.origin === "open-pr");
+  const minOpen = 7.5;
+  const clearOfOthers = (item, y) => laid.every((other) => {
+    if (other === item) return true;
+    const dx = other.position.x - item.position.x;
+    const dz = other.position.z - item.position.z;
+    const dy = other.position.y - y;
+    return Math.hypot(dx, dy, dz) >= 0.62;
+  });
+  for (let pass = 0; pass < 20; pass += 1) {
+    let moved = false;
+    for (let i = 0; i < openItems.length; i += 1) {
+      for (let j = i + 1; j < openItems.length; j += 1) {
+        const a = openItems[i];
+        const b = openItems[j];
+        const dist = a.position.distanceTo(b.position);
+        if (dist >= minOpen) continue;
+        const step = (minOpen - dist) / 2 + 0.05;
+        const dir = b.position.y >= a.position.y ? 1 : -1;
+        const ay = a.position.y - dir * step;
+        const by = b.position.y + dir * step;
+        if (clearOfOthers(a, ay) && clearOfOthers(b, by)) {
+          a.position.y = ay;
+          b.position.y = by;
+          moved = true;
+        }
+      }
+    }
+    if (!moved) break;
+  }
   return laid;
 }
 
