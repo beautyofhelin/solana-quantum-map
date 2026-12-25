@@ -28,6 +28,8 @@ Nearby proposals that mention lattices, cryptography, or larger transactions wer
 
 **Quantum Storm** is a labeled illustration. The galaxy darkens, a black hole bends the starlight, the quantum stars ignite with their SIMD numbers, and a shield forms. A shield segment is solid only when that proposal’s document status is Activated and the proposal is no longer an open pull request. Otherwise the segment stays broken and translucent. The scene does not mean Solana is under attack, already quantum-safe, or that these proposals are live.
 
+The legend shows how many proposals sit under each status. Each star card also lists that proposal’s recorded history from the same data: when it was added, each status change, and a link to the commit or pull request.
+
 ## Visual language
 
 - Distance from the center is time. Older proposals sit nearer the core; newer ones sit farther out.

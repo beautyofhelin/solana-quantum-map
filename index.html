@@ -37,6 +37,7 @@
     </script>
     <a class="skip" href="#star-list">Skip to the proposal list</a>
     <canvas id="sky" aria-hidden="true"></canvas>
+    <div id="sky-cover" aria-hidden="true" hidden></div>
 
     <div id="app">
       <header class="top">
@@ -47,7 +48,8 @@
         <div class="tools">
           <label class="search">
             <span class="sr">Search proposals</span>
-            <input id="search" type="search" placeholder="Search number, title, author" autocomplete="off" />
+            <input id="search" type="search" placeholder="Search number, title, author" aria-label="Search proposals" autocomplete="off" />
+            <span id="search-note" class="search-note" role="status"></span>
           </label>
           <button type="button" id="quantum-btn">Quantum constellation</button>
           <button type="button" id="trail-btn">Quantum trail</button>
@@ -75,9 +77,12 @@
       <div id="constellation-labels" class="constellation-labels" hidden></div>
 
       <aside class="legend" aria-label="Status legend">
+        <button type="button" id="legend-toggle" class="legend-toggle" aria-expanded="false" aria-controls="legend-body">Status key</button>
+        <div id="legend-body" class="legend-body">
         <p class="legend-title">Status as light</p>
         <div id="legend" class="legend-list"></div>
         <p class="legend-note">A document in the repository is not automatically accepted or live.</p>
+        </div>
       </aside>
 
       <section id="time" class="time" aria-label="Time machine">
@@ -111,6 +116,8 @@
           <h3>Quantum trail</h3>
           <div id="card-trail-notes"></div>
         </div>
+        <h3>History in the repository</h3>
+        <ol id="card-history" class="history"></ol>
         <h3>Declared links</h3>
         <ul id="card-declared"></ul>
         <h3>Stated by other documents</h3>
@@ -157,6 +164,8 @@
         <p id="storm-caption" class="storm-caption"></p>
         <p class="storm-truth" id="storm-truth">This picture does not mean Solana is under attack or already quantum-safe.</p>
       </div>
+
+      <button type="button" id="exit-btn" class="exit-btn" hidden>Show interface</button>
 
       <div id="film-caption" class="film-caption" hidden>
         <p id="film-kicker" class="eyebrow"></p>

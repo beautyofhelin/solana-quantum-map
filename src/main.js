@@ -3,6 +3,7 @@ import { createScore } from "./audio.js";
 import { nowMs, setClock } from "./clock.js";
 import { loadLiveData } from "./live-data.js";
 import { escapeHtml, safeGithubUrl } from "./safe-html.js";
+import { isShortcut, searchNote, starHistory, statusCounts, statusKey } from "./view-helpers.js";
 
 const STATUS_SWATCH = {
   Idea: "#8d6a38",
@@ -45,8 +46,7 @@ function setParam(id) {
 }
 
 function visible(proposal) {
-  const statusKey = proposal.origin === "open-pr" ? "Open pull request" : proposal.status || "No status";
-  if (state.hiddenStatuses.has(statusKey)) return false;
+  if (state.hiddenStatuses.has(statusKey(proposal))) return false;
   if (proposal.birth != null && proposal.birth > state.reveal + 0.0001 && state.reveal < 0.999) return false;
   const q = state.query.trim().toLowerCase();
   if (!q) return true;
@@ -76,12 +76,36 @@ function displayTitle(proposal) {
 
 function renderLegend() {
   const keys = ["Idea", "Draft", "Review", "Accepted", "Implemented", "Activated", "Living", "Stagnant", "Withdrawn", "Open pull request"];
+  const counts = statusCounts(state.data.proposals);
   $("legend").innerHTML = keys.map((key) => {
     const pressed = !state.hiddenStatuses.has(key);
     const ring = key === "Open pull request" ? " ring" : "";
     const live = key === "Activated" ? " live" : "";
-    return `<button type="button" data-status="${key}" aria-pressed="${pressed}"><span class="swatch${ring}${live}" style="background:${STATUS_SWATCH[key]}"></span>${key}</button>`;
+    return `<button type="button" data-status="${key}" aria-pressed="${pressed}"><span class="swatch${ring}${live}" style="background:${STATUS_SWATCH[key]}"></span>${key}<span class="legend-count">${counts[key] || 0}</span></button>`;
   }).join("");
+  updateLegendToggle();
+}
+
+/** Ends the open list on a whole row, so the bottom edge never slices a line of text in half. */
+function fitListToRows() {
+  const list = $("star-list");
+  if (!list || list.hidden) return;
+  list.style.bottom = "";
+  const rows = [...list.querySelectorAll("li")];
+  if (!rows.length) return;
+  const box = list.getBoundingClientRect();
+  const edge = box.bottom - parseFloat(getComputedStyle(list).borderBottomWidth || "0");
+  if (rows[rows.length - 1].getBoundingClientRect().bottom <= edge + 0.5) return;
+  let cut = null;
+  for (const row of rows) {
+    const r = row.getBoundingClientRect();
+    if (r.top < edge - 0.5 && r.bottom > edge + 0.5) { cut = r.top; break; }
+    if (r.top >= edge - 0.5) break;
+  }
+  if (cut === null) return;
+  const shrink = edge - cut;
+  if (shrink < 1 || shrink > box.height / 3) return;
+  list.style.bottom = Math.ceil(window.innerHeight - box.bottom + shrink) + "px";
 }
 
 function renderList() {
@@ -93,6 +117,7 @@ function renderList() {
       : proposal.status || "No status";
     return `<li><button type="button" data-id="${escapeHtml(proposal.id)}"><span>${escapeHtml(proposal.simd || "—")}</span><span>${escapeHtml(proposal.title)}</span><span class="${proposal.origin === "open-pr" ? "open" : ""}">${escapeHtml(status)}</span></button></li>`;
   }).join("");
+  fitListToRows();
 }
 
 function openCard(id) {
@@ -128,12 +153,25 @@ function openCard(id) {
   const trail = state.data.quantum.members.find((item) => item.id === proposal.id)?.trail;
   $("card-trail").hidden = !trail;
   $("card-trail-notes").innerHTML = trail ? trailNotes(trail, proposal) : "";
+  renderHistory(proposal);
   const sourceUrl = safeGithubUrl(proposal.sourceUrl);
   $("card-link").href = sourceUrl || "#";
   $("card-link").hidden = !sourceUrl;
   state.galaxy?.focus(id);
   state.galaxy?.showLinks(id, [...declared, ...stated, ...mentions]);
   state.score.play(proposal);
+}
+
+function renderHistory(proposal) {
+  const entries = starHistory(state.history?.events, proposal);
+  $("card-history").innerHTML = entries.length
+    ? entries.map((entry) => {
+      const url = safeGithubUrl(entry.url);
+      const text = escapeHtml(entry.text);
+      const line = url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${text}</a>` : text;
+      return `<li><span class="link-kind">${escapeHtml(formatDate(entry.date))}</span>${line}</li>`;
+    }).join("")
+    : "<li>No history is recorded for this proposal yet.</li>";
 }
 
 function linkLabel(kind) {
@@ -160,7 +198,7 @@ function trailNotes(trail, proposal) {
     ? `Open pull request · document status ${proposal.status || "not stated"}`
     : proposal.status || "Status not stated";
   const notes = (trail.notes || []).map((note) => {
-    const label = note.kind === "change" ? "What it would change" : note.kind === "required" ? "What the document says is required" : "What the document says is still open";
+    const label = note.section === "Front matter" ? "Still open in the document header" : note.kind === "change" ? "What it would change" : note.kind === "required" ? "What the document says is required" : "What the document says is still open";
     const noteUrl = safeGithubUrl(note.url);
     const section = escapeHtml(note.section);
     const link = noteUrl ? `<a href="${escapeHtml(noteUrl)}" target="_blank" rel="noopener noreferrer">${section}</a>` : section;
@@ -176,11 +214,14 @@ function closeCard() {
   setParam(null);
   state.galaxy?.clearLinks();
   if (state.galaxy?.constellationIds) placeConstellationLabels();
+  else state.galaxy?.releaseFocus();
 }
 
 function applyFilters() {
   state.galaxy?.setFilter((proposal) => visible(proposal));
   renderList();
+  const matches = state.data.proposals.filter(visible).length;
+  $("search-note").textContent = searchNote(state.query, matches, state.data.proposals.length);
 }
 
 function timeBounds() {
@@ -226,6 +267,27 @@ function setClean(on) {
   state.clean = on;
   document.body.classList.toggle("clean", on);
   $("clean-btn").setAttribute("aria-pressed", on ? "true" : "false");
+  updateExit();
+}
+
+/** A way back for mouse and touch while the interface is hidden. Capture links (?clean, ?demo, ?film) stay bare. */
+function updateExit() {
+  const capture = ["clean", "demo", "film"].some((name) => params().get(name) === "1");
+  $("exit-btn").hidden = !state.clean || capture || state.demo;
+  $("exit-btn").textContent = $("storm-layer").hidden ? "Show interface" : "Back to the map";
+}
+
+function resetView() {
+  closeCard();
+  setList(false);
+  $("storm-layer").hidden = true;
+  $("storm-labels").hidden = true;
+  state.galaxy?.stopStorm();
+  state.galaxy?.clearFocus();
+  hideConstellationLabels();
+  $("title-card").hidden = true;
+  $("demo-open").hidden = true;
+  if (!params().get("demo")) setClean(false);
 }
 
 function setList(on) {
@@ -234,6 +296,7 @@ function setList(on) {
   $("star-list").hidden = !on;
   $("list-btn").setAttribute("aria-pressed", on ? "true" : "false");
   if (on) renderList();
+  else $("star-list").style.bottom = "";
   if (state.galaxy?.constellationIds) placeConstellationLabels();
 }
 
@@ -246,6 +309,25 @@ function quantumIds() {
 function hideConstellationLabels() {
   $("constellation-labels").hidden = true;
   $("constellation-labels").innerHTML = "";
+}
+
+/** Keeps panels and the intro card below the header, however many rows its buttons take. */
+function trackHeader() {
+  const header = document.querySelector(".top");
+  new ResizeObserver(() => {
+    const bottom = Math.ceil(header.getBoundingClientRect().bottom);
+    if (bottom > 0) document.documentElement.style.setProperty("--head", `${bottom}px`);
+  }).observe(header);
+}
+
+/** A second press leaves the constellation view, so touch screens have a way back. */
+function toggleConstellation() {
+  if (!state.galaxy?.constellationIds) {
+    showConstellation();
+    return;
+  }
+  state.galaxy.clearFocus();
+  hideConstellationLabels();
 }
 
 function showConstellation() {
@@ -279,26 +361,53 @@ function placeConstellationLabels() {
     label.hidden = !point.visible;
     if (label.hidden) continue;
     const x = Math.min(window.innerWidth - margin, Math.max(margin, point.x));
-    const y = Math.max(88, point.y - 28);
+    const headBottom = document.querySelector(".top").getBoundingClientRect().bottom;
+    const y = Math.max(88, headBottom + 44, point.y - 28);
     label.style.left = `${x}px`;
     label.style.top = `${y}px`;
   }
   const shown = [...root.children].filter((label) => !label.hidden);
-  for (let pass = 0; pass < 4; pass += 1) {
+  separateLabels(shown);
+  keepLabelsClearOfLegend(shown);
+  separateLabels(shown);
+}
+
+function separateLabels(shown) {
+  const gap = 6;
+  const hits = (a, b) => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
+  for (let pass = 0; pass < 12; pass += 1) {
+    let moved = false;
     for (let i = 0; i < shown.length; i += 1) {
       for (let j = i + 1; j < shown.length; j += 1) {
         const a = shown[i];
         const b = shown[j];
-        const dx = Math.abs(Number.parseFloat(a.style.left) - Number.parseFloat(b.style.left));
-        const dy = Number.parseFloat(b.style.top) - Number.parseFloat(a.style.top);
-        if (dx < 150 && Math.abs(dy) < 42) {
-          const lower = dy >= 0 ? b : a;
-          const upper = dy >= 0 ? a : b;
-          lower.style.top = `${Number.parseFloat(upper.style.top) + 42}px`;
-          lower.style.left = `${Math.min(window.innerWidth - 70, Number.parseFloat(lower.style.left) + 36)}px`;
-        }
+        if (!hits(a.getBoundingClientRect(), b.getBoundingClientRect())) continue;
+        const ra = a.getBoundingClientRect();
+        const rb = b.getBoundingClientRect();
+        const lower = rb.top + rb.height / 2 >= ra.top + ra.height / 2 ? b : a;
+        const upper = lower === b ? a : b;
+        const ru = upper.getBoundingClientRect();
+        const rl = lower.getBoundingClientRect();
+        const shift = ru.bottom + gap - rl.top;
+        lower.style.top = `${Number.parseFloat(lower.style.top) + Math.max(shift, 4)}px`;
+        moved = true;
       }
     }
+    if (!moved) break;
+  }
+}
+
+/** Moves a constellation label to the right when the status box would cover it. */
+function keepLabelsClearOfLegend(labels) {
+  const legend = document.querySelector(".legend");
+  if (!legend || !legend.checkVisibility({ visibilityProperty: true })) return;
+  const box = legend.getBoundingClientRect();
+  for (const label of labels) {
+    const r = label.getBoundingClientRect();
+    const overlaps = r.left < box.right + 6 && box.left < r.right + 6 && r.top < box.bottom + 6 && box.top < r.bottom + 6;
+    if (!overlaps) continue;
+    const left = Math.min(window.innerWidth - r.width / 2 - 8, box.right + 8 + r.width / 2);
+    label.style.left = `${left}px`;
   }
 }
 
@@ -347,7 +456,10 @@ function placeStormLabels() {
   const margin = portrait ? 18 : 28;
   const film = document.body.classList.contains("film");
   const floor = window.innerHeight - (film ? (portrait ? 300 : 220) : portrait ? 168 : 150);
-  const hole = state.galaxy.hole?.visible ? state.galaxy.projectOrigin() : null;
+  const hole = state.galaxy.projectOrigin ? state.galaxy.projectOrigin() : null;
+  // Keep labels below the "Back to the map" button.
+  const exit = $("exit-btn");
+  const ceiling = exit.hidden || film ? margin : Math.max(margin, exit.getBoundingClientRect().bottom + 10);
   for (const label of $("storm-labels").children) {
     const point = state.galaxy.project(label.dataset.id);
     if (!point) continue;
@@ -362,11 +474,11 @@ function placeStormLabels() {
       { x: preferLeft ? point.x + width * 0.28 + 64 : point.x - width * 0.72 - 64, y: point.y - 118, above: true },
       { x: preferLeft ? point.x - width * 0.72 - 64 : point.x + width * 0.28 + 64, y: point.y + 128, above: false },
       { x: point.x, y: point.y - height - 46, above: true },
-      { x: margin + width / 2 + 8, y: margin + height + 10, above: true },
-      { x: window.innerWidth - margin - width / 2 - 8, y: margin + height + 10, above: true },
+      { x: margin + width / 2 + 8, y: ceiling + height, above: true },
+      { x: window.innerWidth - margin - width / 2 - 8, y: ceiling + height, above: true },
       { x: margin + width / 2 + 8, y: floor, above: true },
       { x: window.innerWidth - margin - width / 2 - 8, y: floor, above: true },
-      { x: window.innerWidth * 0.5, y: margin + height + 10, above: true },
+      { x: window.innerWidth * 0.5, y: ceiling + height, above: true },
     ];
     const stars = [];
     for (const proposal of state.data?.proposals || []) {
@@ -380,8 +492,8 @@ function placeStormLabels() {
     for (const candidate of candidates) {
       const x = Math.min(window.innerWidth - margin - width / 2, Math.max(margin + width / 2, candidate.x));
       const y = candidate.above
-        ? Math.min(floor, Math.max(margin + height, candidate.y))
-        : Math.min(floor - height, Math.max(margin, candidate.y));
+        ? Math.min(floor, Math.max(ceiling + height, candidate.y))
+        : Math.min(floor - height, Math.max(ceiling, candidate.y));
       const cy = candidate.above ? y - height / 2 : y + height / 2;
       const starGap = Math.hypot(x - point.x, cy - point.y);
       const holeGap = hole ? Math.hypot(x - hole.x, cy - hole.y) : 999;
@@ -392,18 +504,68 @@ function placeStormLabels() {
       if (!best || score > best.score) best = { x, y, above: candidate.above, score };
     }
     const fallbacks = [
-      { x: margin + width / 2 + 8, y: margin + height + 10, above: true },
-      { x: window.innerWidth - margin - width / 2 - 8, y: margin + height + 10, above: true },
-      { x: window.innerWidth * 0.5, y: margin + height + 10, above: true },
+      { x: margin + width / 2 + 8, y: ceiling + height, above: true },
+      { x: window.innerWidth - margin - width / 2 - 8, y: ceiling + height, above: true },
+      { x: window.innerWidth * 0.5, y: ceiling + height, above: true },
     ];
     const chosen = best || fallbacks.find((candidate) => {
       const cy = candidate.y - height / 2;
       return !hitsBrightStar(candidate.x, cy);
     }) || fallbacks[0];
-    label.style.left = `${chosen.x}px`;
-    label.style.top = `${chosen.y}px`;
-    label.style.transform = `translate(-50%, ${chosen.above ? "-100%" : "0"})`;
+    let rect = labelRect(chosen, width, height);
+    if (hole && !document.body.classList.contains("film")) {
+      const disk = blackHoleBox(hole);
+      const hitsCaption = captionTop() != null && rect.bottom > captionTop() - 8;
+      if (overlapsBox(rect, disk) || hitsCaption) {
+        const spots = [];
+        const xs = [window.innerWidth - margin - width / 2, margin + width / 2];
+        for (const x of xs) {
+          spots.push({ left: x - width / 2, top: ceiling });
+          spots.push({ left: x - width / 2, top: disk.top - 10 - height });
+          spots.push({ left: x - width / 2, top: disk.bottom + 10 });
+        }
+        spots.push({ left: (window.innerWidth - width) / 2, top: ceiling });
+        const limitBottom = (captionTop() ?? floor) - 8;
+        const fits = (q) => q.left >= margin - 1 && q.left + width <= window.innerWidth - margin + 1
+          && q.top >= ceiling - 0.5 && q.top + height <= limitBottom
+          && !overlapsBox(q, disk);
+        const pick = spots.map((q) => ({ left: q.left, top: q.top, right: q.left + width, bottom: q.top + height })).find(fits);
+        if (pick) rect = pick;
+      }
+    }
+    label.style.left = `${rect.left}px`;
+    label.style.top = `${rect.top}px`;
+    label.style.transform = "none";
   }
+}
+
+function labelRect(c, width, height) {
+  const top = c.above ? c.y - height : c.y;
+  return { left: c.x - width / 2, top, right: c.x + width / 2, bottom: top + height };
+}
+
+/** Screen box around the illustrated black hole and its bright disk, estimated from the hole centre and the camera distance. */
+function blackHoleBox(hole) {
+  const h = window.innerHeight;
+  const w = window.innerWidth;
+  const rx = Math.max(70, Math.min(w, h) * 0.49);
+  const ry = Math.max(50, Math.min(w, h) * 0.3);
+  return { left: hole.x - rx, right: hole.x + rx, top: hole.y - ry, bottom: hole.y + ry };
+}
+
+function captionTop() {
+  let top = null;
+  for (const sel of [".storm-layer .illustration", ".storm-caption", ".film-caption"]) {
+    const el = document.querySelector(sel);
+    if (!el || !el.checkVisibility({ visibilityProperty: true })) continue;
+    const t = el.getBoundingClientRect().top;
+    top = top == null ? t : Math.min(top, t);
+  }
+  return top;
+}
+
+function overlapsBox(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
 function runStorm() {
@@ -412,6 +574,7 @@ function runStorm() {
   setClean(true);
   state.stormFocus = null;
   $("storm-layer").hidden = false;
+  updateExit();
   $("storm-labels").hidden = false;
   $("storm-labels").innerHTML = "";
   $("storm-caption").textContent = "The galaxy darkens.";
@@ -696,7 +859,101 @@ function tickPlay() {
   }
 }
 
+
+/** Small or short screens keep the status box closed behind the "Status key" button. */
+function compactLegend() {
+  return window.innerWidth <= 820 || window.innerHeight <= 600;
+}
+
+function setLegendOpen(open) {
+  const legend = document.querySelector(".legend");
+  legend.classList.toggle("is-open", open);
+  $("legend-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+  $("legend-body").toggleAttribute("inert", compactLegend() && !open);
+  scheduleFrame();
+}
+
+function updateLegendToggle() {
+  const toggle = $("legend-toggle");
+  if (!toggle) return;
+  const hidden = state.hiddenStatuses.size;
+  toggle.classList.toggle("is-filtered", hidden > 0);
+  toggle.textContent = hidden > 0 ? `Status key (${hidden} hidden)` : "Status key";
+  if (!compactLegend()) $("legend-body").removeAttribute("inert");
+  else $("legend-body").toggleAttribute("inert", !document.querySelector(".legend").classList.contains("is-open"));
+}
+
+let frameQueued = false;
+function scheduleFrame() {
+  if (frameQueued) return;
+  frameQueued = true;
+  requestAnimationFrame(() => { frameQueued = false; fitMapFrame(); });
+}
+
+/**
+ * Resting home view: fits the whole galaxy, glow and open pull request diamonds included,
+ * into the free area between the header controls and the Play bar, centred there.
+ * Also covers the canvas from the top of the Play bar (or the footer) down, so no piece of the galaxy
+ * shows between the bar and the footer or behind the footer text. Clean view and storm keep the full canvas.
+ */
+function fitMapFrame() {
+  const root = document.documentElement;
+  const time = document.querySelector(".time");
+  const foot = document.querySelector(".foot");
+  const H = window.innerHeight;
+  const W = window.innerWidth;
+  if (time) root.style.setProperty("--time-top", Math.max(0, Math.round(H - time.getBoundingClientRect().top)) + "px");
+  if (foot) root.style.setProperty("--foot-h", Math.max(0, Math.round(H - foot.getBoundingClientRect().top)) + "px");
+  const shown = (el) => el && el.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && el.getBoundingClientRect().height > 0;
+  const film = document.body.classList.contains("film");
+  const cover = document.getElementById("sky-cover");
+  if (cover) {
+    let coverTop = null;
+    if (!state.clean && !film) {
+      if (shown(time)) coverTop = time.getBoundingClientRect().top;
+      else if (shown(foot)) coverTop = foot.getBoundingClientRect().top;
+    }
+    if (coverTop == null) cover.hidden = true;
+    else {
+      cover.hidden = false;
+      cover.style.top = Math.max(0, Math.floor(coverTop)) + "px";
+    }
+  }
+  const galaxy = state.galaxy;
+  if (!galaxy) return;
+  if (state.clean || film) {
+    galaxy.fitHome(null);
+    return;
+  }
+  let top = 0;
+  const topEl = document.querySelector(".top");
+  if (shown(topEl)) top = Math.max(top, topEl.getBoundingClientRect().bottom);
+  // The intro line under the header fades out after a few seconds but keeps its place.
+  // Count it either way, so a refit after the storm or the clean view lands on the same home view.
+  const hook = document.querySelector(".hook-line");
+  if (hook && hook.checkVisibility({ visibilityProperty: true }) && hook.getBoundingClientRect().height > 0) {
+    top = Math.max(top, hook.getBoundingClientRect().bottom);
+  }
+  let bottom = H;
+  if (shown(time)) bottom = time.getBoundingClientRect().top;
+  else if (shown(foot)) bottom = foot.getBoundingClientRect().top;
+  galaxy.fitHome({ top, bottom, left: 0, right: W });
+}
+
 function bindUi() {
+  $("legend-toggle").addEventListener("click", () => {
+    setLegendOpen($("legend-toggle").getAttribute("aria-expanded") !== "true");
+  });
+  $("legend-toggle").addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && $("legend-toggle").getAttribute("aria-expanded") === "true") setLegendOpen(false);
+  });
+  window.addEventListener("resize", () => { updateLegendToggle(); scheduleFrame(); });
+  for (const sel of [".top", ".time", ".foot", ".legend", ".hook-line"]) {
+    const el = document.querySelector(sel);
+    if (el) new ResizeObserver(scheduleFrame).observe(el);
+  }
+  new MutationObserver(scheduleFrame).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  setLegendOpen(false);
   $("legend").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-status]");
     if (!button) return;
@@ -723,6 +980,20 @@ function bindUi() {
     const match = state.data.proposals.find(visible);
     if (match) openCard(match.id);
   });
+  // A touch tap on the map is followed by a click at the same spot. If the card opens under the finger, that click can land on Close and shut the card at once.
+  let lastMapTouch = -Infinity;
+  const sky = document.querySelector("#sky");
+  sky?.addEventListener("pointerup", (event) => {
+    if (event.pointerType === "touch") lastMapTouch = performance.now();
+  });
+  document.addEventListener("click", (event) => {
+    if (performance.now() - lastMapTouch > 700) return;
+    lastMapTouch = -Infinity;
+    if (event.target instanceof Element && event.target.closest("#card")) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
   $("card-close").addEventListener("click", closeCard);
   $("copy-link").addEventListener("click", async () => {
     await navigator.clipboard.writeText(location.href);
@@ -769,8 +1040,9 @@ function bindUi() {
     revealFromScrub(event.target.value);
   });
   $("sound-btn").addEventListener("click", toggleSound);
-  $("quantum-btn").addEventListener("click", () => showConstellation());
+  $("quantum-btn").addEventListener("click", toggleConstellation);
   $("storm-btn").addEventListener("click", runStorm);
+  $("exit-btn").addEventListener("click", resetView);
   $("clean-btn").addEventListener("click", () => setClean(!state.clean));
   $("list-btn").addEventListener("click", () => setList(!state.list));
   window.addEventListener("keydown", (event) => {
@@ -778,23 +1050,13 @@ function bindUi() {
       if (event.key === "Escape") event.target.blur();
       return;
     }
+    if (!isShortcut(event)) return;
     if (event.key === "/") { event.preventDefault(); $("search").focus(); }
-    if (event.key === "Escape") {
-      closeCard();
-      setList(false);
-      $("storm-layer").hidden = true;
-      $("storm-labels").hidden = true;
-      state.galaxy?.stopStorm();
-      state.galaxy?.clearFocus();
-      hideConstellationLabels();
-      $("title-card").hidden = true;
-      $("demo-open").hidden = true;
-      if (!params().get("demo")) setClean(false);
-    }
+    if (event.key === "Escape") resetView();
     if (event.key === "h" || event.key === "H") setClean(!state.clean);
     if (event.key === "l" || event.key === "L") setList(!state.list);
     if (event.key === "m" || event.key === "M") toggleSound();
-    if (event.key === "q" || event.key === "Q") showConstellation();
+    if (event.key === "q" || event.key === "Q") toggleConstellation();
     if (event.key === "c" || event.key === "C") setChanges($("changes").hidden);
     if (event.key === "t" || event.key === "T") setTrail($("trail").hidden);
     if (event.key === "Escape") skipOpening();
@@ -906,6 +1168,15 @@ async function main() {
   $("updated").dateTime = state.data.generatedAt;
   $("counts").textContent = `${state.data.counts.total} proposals · ${state.data.counts.repository} in the repository · ${state.data.counts.openPullRequests} open pull requests`;
 
+  trackHeader();
+  let fitTimer = 0;
+  window.addEventListener("resize", () => {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(fitListToRows, 80);
+  });
+  document.fonts?.ready.then(() => fitListToRows());
+  // The list can move or resize after it was fitted (the header settles a frame later, fonts load), so fit it again.
+  new ResizeObserver(() => requestAnimationFrame(fitListToRows)).observe($("star-list"));
   renderLegend();
   renderList();
   bindUi();
