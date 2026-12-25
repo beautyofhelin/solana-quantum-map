@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 /**
  * Refresh the committed SIMD snapshot from the public GitHub repository.
- * No API token is required. If the source cannot be read, the format changes,
- * or the proposal count drops suspiciously, the last good snapshot is kept
- * and the process exits with an error.
+ * No API token is required. If GITHUB_TOKEN is set, it is sent to the GitHub
+ * API only, for a higher rate limit. Temporary errors are retried. If the
+ * source still cannot be read, the format changes, or the proposal count drops
+ * suspiciously, the last good snapshot is kept and the process exits with an
+ * error.
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -49,15 +51,37 @@ function readPrevious() {
   }
 }
 
+const API = "https://api.github.com/";
+const RETRY_WAITS_MS = [2000, 10000, 30000];
+const TEMPORARY = new Set([403, 429, 500, 502, 503, 504]);
+
+async function request(url, headers = {}) {
+  const token = process.env.GITHUB_TOKEN;
+  const auth = token && url.startsWith(API) ? { Authorization: `Bearer ${token}` } : {};
+  for (let attempt = 0; ; attempt += 1) {
+    const last = attempt >= RETRY_WAITS_MS.length;
+    let problem;
+    try {
+      const res = await fetch(url, { headers: { "User-Agent": UA, ...headers, ...auth } });
+      if (res.ok) return res;
+      problem = new Error(`Source request failed: ${res.status} ${url}`);
+      if (last || !TEMPORARY.has(res.status)) throw problem;
+    } catch (error) {
+      if (error === problem || last) throw error;
+      problem = error;
+    }
+    console.warn(`${problem.message}. Trying again.`);
+    await new Promise((resolve) => setTimeout(resolve, RETRY_WAITS_MS[attempt]));
+  }
+}
+
 async function getJson(url) {
-  const res = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/vnd.github+json" } });
-  if (!res.ok) throw new Error(`Source request failed: ${res.status} ${url}`);
+  const res = await request(url, { Accept: "application/vnd.github+json" });
   return res.json();
 }
 
 async function getText(url) {
-  const res = await fetch(url, { headers: { "User-Agent": UA } });
-  if (!res.ok) throw new Error(`Source request failed: ${res.status} ${url}`);
+  const res = await request(url);
   return res.text();
 }
 
@@ -107,10 +131,7 @@ function recordFromParsed(parsed, extra) {
 
 async function loadMainProposals(work) {
   const tarPath = join(work, "simd.tgz");
-  const res = await fetch(`https://codeload.github.com/${REPO}/tar.gz/refs/heads/main`, {
-    headers: { "User-Agent": UA },
-  });
-  if (!res.ok) throw new Error(`Source tarball failed: ${res.status}`);
+  const res = await request(`https://codeload.github.com/${REPO}/tar.gz/refs/heads/main`);
   writeFileSync(tarPath, Buffer.from(await res.arrayBuffer()));
   execFileSync("tar", ["-xzf", tarPath, "-C", work]);
   const extracted = readdirSync(work).find((name) => name.startsWith("solana-improvement-documents-"));
