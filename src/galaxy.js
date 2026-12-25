@@ -929,6 +929,11 @@ export class Galaxy {
       this.pointer.lx = event.clientX;
       this.pointer.ly = event.clientY;
       this.pointer.moved = false;
+      // Touch: remember where every visible star is when the finger lands, so the pick matches what the person saw.
+      this.pointer.touch = event.pointerType === "touch";
+      this.pointer.sx = event.clientX;
+      this.pointer.sy = event.clientY;
+      this.pointer.seen = this.pointer.touch ? this.starScreenPositions() : null;
       el.setPointerCapture(event.pointerId);
     });
     el.addEventListener("pointermove", (event) => {
@@ -943,7 +948,11 @@ export class Galaxy {
     });
     el.addEventListener("pointerup", (event) => {
       this.pointer.down = false;
-      if (!this.pointer.moved) this.pick(event.clientX, event.clientY);
+      if (!this.pointer.moved) {
+        if (this.pointer.touch && this.pointer.seen) this.pickTouch(this.pointer.sx, this.pointer.sy, this.pointer.seen);
+        else this.pick(event.clientX, event.clientY);
+      }
+      this.pointer.seen = null;
     });
     el.addEventListener("wheel", (event) => {
       event.preventDefault();
@@ -983,7 +992,53 @@ export class Galaxy {
         best = item;
       }
     }
-    if (best) this.onSelect(best.proposal.id);
+    if (best) {
+      this.pickFromMap = true;
+      this.onSelect(best.proposal.id);
+      this.pickFromMap = false;
+    }
+  }
+
+  /** Screen positions (CSS pixels) of the stars that can be picked right now. */
+  starScreenPositions() {
+    const rect = this.canvas.getBoundingClientRect();
+    const out = [];
+    for (const item of this.layout) {
+      if (item.birth > this.reveal + 0.001) continue;
+      if (this.filter && !this.filter(item.proposal)) continue;
+      const v = this.pulledPosition(item).project(this.camera);
+      if (v.z >= 1) continue;
+      out.push({
+        id: item.proposal.id,
+        x: rect.left + (v.x * 0.5 + 0.5) * rect.width,
+        y: rect.top + (-v.y * 0.5 + 0.5) * rect.height,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Touch pick: a finger-sized radius (22 px) around the point where the finger landed, using the star positions
+   * from that moment. The closest star opens first. A second tap on the same spot opens the next closest star,
+   * so stars drawn almost on top of each other can both be reached.
+   */
+  pickTouch(clientX, clientY, seen) {
+    const hits = seen
+      .map((s) => ({ id: s.id, d: Math.hypot(s.x - clientX, s.y - clientY) }))
+      .filter((s) => s.d <= 22)
+      .sort((a, b) => a.d - b.d);
+    if (!hits.length) return;
+    let index = 0;
+    const last = this.touchTap;
+    if (last && Math.hypot(clientX - last.x, clientY - last.y) <= 12) {
+      const prev = hits.findIndex((s) => s.id === last.id);
+      if (prev >= 0) index = (prev + 1) % hits.length;
+    }
+    const chosen = hits[index];
+    this.touchTap = { x: clientX, y: clientY, id: chosen.id };
+    this.pickFromMap = true;
+    this.onSelect(chosen.id);
+    this.pickFromMap = false;
   }
 
   project(id) {
@@ -1004,6 +1059,157 @@ export class Galaxy {
       y: rect.top + (-v.y * 0.5 + 0.5) * rect.height,
       visible: v.z < 1 && v.x > -0.92 && v.x < 0.92 && v.y > -0.78 && v.y < 0.92,
     };
+  }
+
+  /** Home camera distance before any fit to the free area. */
+  baseHomeRadius() {
+    const portrait = this.camera.aspect < 0.85;
+    return Math.min(160, Math.max(32, this.fitRadius(portrait ? 36 : 34)));
+  }
+
+  homeLookY() {
+    return this.camera.aspect < 0.85 ? -3.6 : -3.1;
+  }
+
+  /** True while the map rests at its home view: no card, constellation, storm or film is driving the camera. */
+  atHome() {
+    return !this.selected && !this.constellationIds && !this.storm && !this.film && !this.intro;
+  }
+
+  applyViewShift() {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const sx = this.viewShiftX || 0;
+    const sy = this.viewShiftY || 0;
+    this.viewW = w;
+    this.viewH = h;
+    if (!sx && !sy) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(w, h, -sx, -sy, w, h);
+    this.camera.updateProjectionMatrix();
+  }
+
+  /**
+   * Screen box (CSS pixels) of every proposal star, including its glow or diamond outline,
+   * taken over a full turn of the camera around the galaxy at the home tilt.
+   */
+  homeBoundsOverTurn(radius, samples = 24) {
+    const cam = this.camera;
+    const saved = { pos: cam.position.clone(), quat: cam.quaternion.clone(), look: this.look.clone() };
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const rect = this.canvas.getBoundingClientRect();
+    const ratio = this.renderer.getPixelRatio();
+    const uScale = this.starMat.uniforms.uScale.value;
+    const sizes = this.stars.geometry.getAttribute("iSize");
+    const pulses = this.stars.geometry.getAttribute("iPulse");
+    const phi = this.home.phi;
+    const look = new THREE.Vector3(0, this.homeLookY(), 0);
+    const box = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+    const v = new THREE.Vector3();
+    for (let k = 0; k < samples; k += 1) {
+      const theta = (k / samples) * Math.PI * 2;
+      cam.position.set(radius * Math.sin(phi) * Math.sin(theta), radius * Math.cos(phi), radius * Math.sin(phi) * Math.cos(theta));
+      cam.lookAt(look);
+      cam.updateMatrixWorld();
+      cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+      this.layout.forEach((item, i) => {
+        v.copy(item.position).applyMatrix4(cam.matrixWorldInverse);
+        const depth = Math.max(0.8, -v.z);
+        v.copy(item.position).project(cam);
+        if (v.z >= 1) return;
+        const pulse = pulses.getX(i) > 0.5 ? 2.2 : 1;
+        const pointPx = Math.min(82, sizes.getX(i) * pulse * uScale * (240 / depth)) / ratio;
+        // The glow of a star fades out well inside its point sprite; a diamond outline reaches about 0.64 of it.
+        const glow = pointPx * (item.proposal.origin === "open-pr" ? 0.42 : 0.5) + 4;
+        const x = rect.left + (v.x * 0.5 + 0.5) * rect.width;
+        const y = rect.top + (-v.y * 0.5 + 0.5) * rect.height;
+        box.minX = Math.min(box.minX, x - glow);
+        box.maxX = Math.max(box.maxX, x + glow);
+        box.minY = Math.min(box.minY, y - glow);
+        box.maxY = Math.max(box.maxY, y + glow);
+      });
+    }
+    cam.position.copy(saved.pos);
+    cam.quaternion.copy(saved.quat);
+    this.look.copy(saved.look);
+    cam.updateMatrixWorld();
+    cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    return box;
+  }
+
+  /**
+   * Fits the resting galaxy, glow and open pull request diamonds included, inside the free area
+   * (CSS pixels) at every turn angle, as large as that area allows, and centres it there.
+   * Pass null to go back to the plain home view (clean view, storm, film).
+   */
+  fitHome(area) {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    if (!area) {
+      const had = this.fittedHomeRadius != null;
+      this.fittedHomeRadius = null;
+      this.fitArea = null;
+      if (this.viewShiftX || this.viewShiftY) { this.viewShiftX = 0; this.viewShiftY = 0; this.applyViewShift(); }
+      if (had && this.atHome()) {
+        this.cam.targetRadius = this.homeRadius();
+        if (this.still) this.cam.radius = this.cam.targetRadius;
+      }
+      return;
+    }
+    const key = [area.top, area.bottom, area.left, area.right, w, h].map((n) => Math.round(n * 2) / 2).join(",");
+    if (key === this.fitArea && this.viewW === w && this.viewH === h) return;
+    this.fitArea = key;
+    const margin = 8;
+    const top = area.top + margin;
+    const bottom = area.bottom - margin;
+    const left = area.left + margin;
+    const right = area.right - margin;
+    if (bottom - top < 60 || right - left < 60) return;
+    const prevFitted = this.fittedHomeRadius;
+    const wasHome = this.atHome() && (prevFitted == null || Math.abs(this.cam.targetRadius - prevFitted) < 0.01);
+    // Start from no shift so the measured box is in unshifted screen coordinates.
+    this.viewShiftX = 0;
+    this.viewShiftY = 0;
+    this.applyViewShift();
+    let radius = this.baseHomeRadius();
+    let box = this.homeBoundsOverTurn(radius);
+    for (let pass = 0; pass < 6; pass += 1) {
+      const need = Math.max((box.maxY - box.minY) / (bottom - top), (box.maxX - box.minX) / (right - left));
+      if (need <= 1.002 && need >= 0.97) break;
+      radius = Math.min(170, Math.max(14, radius * need));
+      box = this.homeBoundsOverTurn(radius);
+      if (radius >= 170 && need > 1) break;
+    }
+    let sx = (left + right) / 2 - (box.minX + box.maxX) / 2;
+    let sy = (top + bottom) / 2 - (box.minY + box.maxY) / 2;
+    // Keep the shift small enough that the picture still covers the whole canvas.
+    sx = Math.max(-w * 0.45, Math.min(w * 0.45, sx));
+    sy = Math.max(-h * 0.45, Math.min(h * 0.45, sy));
+    this.viewShiftX = sx;
+    this.viewShiftY = sy;
+    this.applyViewShift();
+    this.fittedHomeRadius = radius;
+    if (wasHome) {
+      this.cam.targetRadius = radius;
+      if (this.still) this.cam.radius = radius;
+    }
+  }
+
+  /**
+   * Moves the picture so the galaxy centre lands on screenY (in CSS pixels), or back to the middle when screenY is null.
+   * The projection changes with it, so picking and labels follow the moved stars.
+   */
+  setViewCenter(screenY) {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const next = screenY == null ? null : Math.round(screenY);
+    if (next === this.viewCenter && w === this.viewW && h === this.viewH) return;
+    this.viewCenter = next;
+    this.viewW = w;
+    this.viewH = h;
+    if (next == null) this.camera.clearViewOffset();
+    else this.camera.setViewOffset(w, h, 0, h / 2 - next, w, h);
+    this.camera.updateProjectionMatrix();
   }
 
   resize() {
@@ -1037,8 +1243,7 @@ export class Galaxy {
   }
 
   homeRadius() {
-    const portrait = this.camera.aspect < 0.85;
-    return Math.min(160, Math.max(32, this.fitRadius(portrait ? 36 : 34)));
+    return this.fittedHomeRadius ?? this.baseHomeRadius();
   }
 
   stormDistance(kind) {
@@ -1252,11 +1457,17 @@ export class Galaxy {
     this.holdCamera();
     this.selected = id;
     const p = item.position;
-    this.lookTarget.copy(p);
-    if (this.camera.aspect > 1) this.lookTarget.x += 5;
-    this.cam.targetRadius = this.camera.aspect < 0.85 ? 46 : 52;
-    this.cam.targetTheta = Math.atan2(p.x, p.z) + 0.35;
-    this.cam.targetPhi = 1.05;
+    // On touch screens, when the star was tapped on the map, the view stays where it is, so stars stay under the finger
+    // and a second tap on the same spot can reach a close neighbour. Opened from search, the list, a link or the address, the view still moves to the star.
+    const tappedOnMap = this.pickFromMap === true;
+    this.pickFromMap = false;
+    if (!(tappedOnMap && window.matchMedia("(pointer: coarse)").matches)) {
+      this.lookTarget.copy(p);
+      if (this.camera.aspect > 1) this.lookTarget.x += 5;
+      this.cam.targetRadius = this.camera.aspect < 0.85 ? 46 : 52;
+      this.cam.targetTheta = Math.atan2(p.x, p.z) + 0.35;
+      this.cam.targetPhi = 1.05;
+    }
     this.placeMarker(p);
     this.snapCamera();
   }
@@ -1302,6 +1513,20 @@ export class Galaxy {
     this.cam.phi = this.cam.targetPhi;
     this.cam.radius = this.cam.targetRadius;
     this.look.copy(this.lookTarget);
+  }
+
+  /**
+   * After the card closes: drop the selection and its ring, and glide back to the resting home view.
+   * The current turn angle is kept, so the galaxy does not swing back to where it started.
+   */
+  releaseFocus() {
+    this.selected = null;
+    this.lookTarget.set(0, this.camera.aspect < 0.85 ? -3.6 : -3.1, 0);
+    this.cam.targetRadius = this.homeRadius();
+    this.cam.targetPhi = this.home.phi;
+    this.cam.targetTheta = this.cam.theta;
+    if (this.marker) this.marker.visible = false;
+    this.snapCamera();
   }
 
   clearFocus() {
