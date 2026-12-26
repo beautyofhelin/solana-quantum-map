@@ -633,7 +633,10 @@ body.clean .exit-btn { cursor: pointer; }
 .opening { background: var(--panel); }
 .opening:not([hidden]) ~ .legend { visibility: hidden; }
 .hook-line { text-shadow: 0 1px 3px #0c0a08, 0 0 12px #0c0a08; }
-.constellation-labels { z-index: -1; }
+/* No box of its own for the label layer. As a full-screen layer stacked behind the status box,
+   Chrome painted a solid dark rectangle above the status box in the constellation view.
+   The names themselves still sit behind the panels, as before. */
+.constellation-labels { z-index: -1; display: contents; }
 #app:has(#constellation-labels:not([hidden])) .hook-line { visibility: hidden; }
 
 @media (min-width: 821px) {
