@@ -3,8 +3,19 @@
   "description": "New proposals, status changes, and merges recorded from the source repository. This feed does not say that a proposal is accepted or live.",
   "siteUrl": "https://beautyofhelin.github.io/solana-quantum-map",
   "siteUrlNote": null,
-  "updated": "2026-12-25T11:26:15.515Z",
+  "updated": "2026-12-30T14:20:40.525Z",
   "items": [
+    {
+      "id": "pull-request-opened|XXXX-signer-policy||798|2026-12-30||",
+      "title": "SIMD-XXXX-signer-policy is an open pull request",
+      "date": "2026-12-30",
+      "kind": "pull-request-opened",
+      "proposalId": "XXXX-signer-policy",
+      "summary": "Pull request #798 adds this proposal file and has not been merged.",
+      "sourceUrl": "https://github.com/solana-foundation/solana-improvement-documents/pull/798",
+      "commitUrl": null,
+      "siteUrl": "https://beautyofhelin.github.io/solana-quantum-map/?simd=XXXX-signer-policy"
+    },
     {
       "id": "pull-request-opened|0792||792|2026-12-25||",
       "title": "SIMD-0792 is an open pull request",

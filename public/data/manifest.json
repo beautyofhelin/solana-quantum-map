@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-25T11:26:15.518Z",
+  "generatedAt": "2026-12-30T14:20:40.529Z",
   "repositoryFiles": [
     "proposals/0001-simd-process.md",
     "proposals/0007-access-policy.md",
@@ -158,6 +158,11 @@
     "proposals/0772-post-quantum-consensus-safety.md"
   ],
   "openPullRequestFiles": [
+    {
+      "id": "pr-798",
+      "file": "proposals/XXXX-signer-policy.md",
+      "pullRequest": 798
+    },
     {
       "id": "0792",
       "file": "proposals/0792-message-hash-entry-leaves.md",

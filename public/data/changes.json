@@ -1,7 +1,19 @@
 {
-  "generatedAt": "2026-12-25T11:26:15.515Z",
+  "generatedAt": "2026-12-30T14:20:40.525Z",
   "source": "https://github.com/solana-foundation/solana-improvement-documents",
   "events": [
+    {
+      "kind": "pull-request-opened",
+      "proposalId": "XXXX-signer-policy",
+      "date": "2026-12-30",
+      "commit": null,
+      "pullRequest": 798,
+      "title": "SIMD-XXXX-signer-policy is an open pull request",
+      "detail": "Pull request #798 adds this proposal file and has not been merged.",
+      "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/798",
+      "commitUrl": null,
+      "id": "pull-request-opened|XXXX-signer-policy||798|2026-12-30||"
+    },
     {
       "kind": "pull-request-opened",
       "proposalId": "0792",

@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-12-25T11:26:15.518Z",
+  "generatedAt": "2026-12-30T14:20:40.529Z",
   "source": {
     "repository": "https://github.com/solana-foundation/solana-improvement-documents",
     "branch": "main",
     "licenseNote": "The source repository does not publish a license file for the proposal documents. GitHub reports no repository license. This project does not republish those documents. Cards use short summaries written from the source text and link to the original. The tooling package.json in that repository declares ISC; that declaration is not treated as a license for the proposal texts."
   },
   "counts": {
-    "total": 164,
+    "total": 165,
     "repository": 155,
-    "openPullRequests": 9
+    "openPullRequests": 10
   },
   "statuses": {
     "Living": 2,
@@ -19,7 +19,7 @@
     "Accepted": 3,
     "Review": 36,
     "Idea": 14,
-    "Open PR · Idea": 3,
+    "Open PR · Idea": 4,
     "Draft": 13,
     "Open PR · Review": 1,
     "Open PR · Draft": 4,
@@ -4378,6 +4378,14 @@
           "source": "other-document",
           "present": true,
           "targetId": "0759"
+        },
+        {
+          "id": "pr-798",
+          "title": "Native Signer Policy",
+          "kind": "depends-on",
+          "source": "other-document",
+          "present": true,
+          "targetId": "pr-798"
         }
       ],
       "related": []
@@ -8620,6 +8628,22 @@
           "source": "other-document",
           "present": true,
           "targetId": "0792"
+        },
+        {
+          "id": "pr-798",
+          "title": "Native Signer Policy",
+          "kind": "extends",
+          "source": "other-document",
+          "present": true,
+          "targetId": "pr-798"
+        },
+        {
+          "id": "pr-798",
+          "title": "Native Signer Policy",
+          "kind": "depends-on",
+          "source": "other-document",
+          "present": true,
+          "targetId": "pr-798"
         }
       ],
       "related": [
@@ -8753,6 +8777,104 @@
           "title": "Typed Transaction Signers",
           "present": true,
           "targetId": "0759"
+        }
+      ]
+    },
+    {
+      "id": "pr-798",
+      "simd": null,
+      "file": "proposals/XXXX-signer-policy.md",
+      "title": "Native Signer Policy",
+      "authors": [
+        "gouhldev"
+      ],
+      "status": "Idea",
+      "statusMeaning": "An early proposal. The SIMD process describes Idea as the stage before a formal draft.",
+      "created": "2026-12-29",
+      "category": "Standard",
+      "type": "Core",
+      "origin": "open-pr",
+      "pullRequest": {
+        "number": 798,
+        "draft": true,
+        "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/798",
+        "title": "SIMD-XXXX: Native Signer Policy",
+        "opened": "2026-12-30"
+      },
+      "sourceUrl": "https://github.com/solana-foundation/solana-improvement-documents/pull/798",
+      "explanation": "According to the document: Allow an existing on-curve Ed25519 address (the subject) to permanently replace its signing key with a rotatable authority, without changing the address, its history, or any program-held copy of that address. A native Signer Policy program stores one unclosable policy account per enrolled subject. The authority signs v2 transactions through typed signature scheme 0x02.",
+      "whyItMatters": "According to the document: Today an Ed25519 address is its public key. There is no protocol mechanism to change who can sign for it. Key rotation, recovery after a suspected leak, and transfer of a wallet to a new owner all require moving every asset to a new address. Moving assets is incomplete in practice: Many programs store an address as an authority.",
+      "copyFallback": false,
+      "quantum": false,
+      "declared": [
+        {
+          "id": "0759",
+          "kind": "extends",
+          "source": "front-matter",
+          "title": "Typed Transaction Signers",
+          "present": true,
+          "targetId": "0759"
+        },
+        {
+          "id": "0759",
+          "kind": "depends-on",
+          "source": "dependencies",
+          "title": "Typed Transaction Signers",
+          "present": true,
+          "targetId": "0759"
+        },
+        {
+          "id": "0385",
+          "kind": "depends-on",
+          "source": "dependencies",
+          "title": "Transaction V1 Format",
+          "present": true,
+          "targetId": "0385"
+        }
+      ],
+      "mentions": [
+        {
+          "id": "0290",
+          "kind": "mention",
+          "source": "text",
+          "title": "Relax Fee-Payer Constraint",
+          "present": true,
+          "targetId": "0290"
+        }
+      ],
+      "statedBy": [],
+      "related": [
+        {
+          "id": "0759",
+          "kind": "extends",
+          "source": "front-matter",
+          "title": "Typed Transaction Signers",
+          "present": true,
+          "targetId": "0759"
+        },
+        {
+          "id": "0759",
+          "kind": "depends-on",
+          "source": "dependencies",
+          "title": "Typed Transaction Signers",
+          "present": true,
+          "targetId": "0759"
+        },
+        {
+          "id": "0385",
+          "kind": "depends-on",
+          "source": "dependencies",
+          "title": "Transaction V1 Format",
+          "present": true,
+          "targetId": "0385"
+        },
+        {
+          "id": "0290",
+          "kind": "mention",
+          "source": "text",
+          "title": "Relax Fee-Payer Constraint",
+          "present": true,
+          "targetId": "0290"
         }
       ]
     }

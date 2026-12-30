@@ -2,9 +2,16 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Solana Quantum Map recent changes</title>
   <id>https://beautyofhelin.github.io/solana-quantum-map</id>
-  <updated>2026-12-25T11:26:15.515Z</updated>
+  <updated>2026-12-30T14:20:40.525Z</updated>
   <link href="https://beautyofhelin.github.io/solana-quantum-map/feed.xml" rel="self" />
   <subtitle>New proposals, status changes, and merges from the source repository. A listed change is not a claim that a proposal is accepted or live.</subtitle>
+  <entry>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/798#pull-request-opened|XXXX-signer-policy||798|2026-12-30||</id>
+    <title>SIMD-XXXX-signer-policy is an open pull request</title>
+    <updated>2026-12-30T00:00:00Z</updated>
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=XXXX-signer-policy" />
+    <summary>Pull request #798 adds this proposal file and has not been merged. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/798</summary>
+  </entry>
   <entry>
     <id>https://github.com/solana-foundation/solana-improvement-documents/pull/792#pull-request-opened|0792||792|2026-12-25||</id>
     <title>SIMD-0792 is an open pull request</title>
