@@ -987,6 +987,17 @@ export class Galaxy {
       }
       this.pointer.seen = null;
     });
+    // A cancelled touch (the browser takes over the gesture) or a lost capture ends the drag without picking a star,
+    // so the map does not keep turning when the pointer moves again.
+    const dropDrag = () => {
+      this.pointer.down = false;
+      this.pointer.moved = true;
+      this.pointer.seen = null;
+    };
+    el.addEventListener("pointercancel", dropDrag);
+    el.addEventListener("lostpointercapture", dropDrag);
+    // Leaving the window while the mouse is held down ends the drag too.
+    window.addEventListener("blur", dropDrag);
     el.addEventListener("wheel", (event) => {
       event.preventDefault();
       this.cam.targetRadius = Math.min(170, Math.max(14, this.cam.targetRadius + event.deltaY * 0.035));
