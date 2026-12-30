@@ -630,7 +630,10 @@ body.film .storm-label span { font-size: clamp(18px, 1.8vw, 24px); color: #f3e6d
 body.clean:has(#exit-btn:not([hidden])), body.clean:has(#exit-btn:not([hidden])) * { cursor: auto; }
 body.clean .exit-btn { cursor: pointer; }
 
-.opening { background: var(--panel); }
+/* Chrome drew a flat rectangle in the page background colour over the galaxy while the intro card was
+   showing, in the spot mirroring the card across the middle of the screen. Giving the card its own layer
+   stops that. At 0.999 opacity the card looks exactly as before. */
+.opening { background: var(--panel); opacity: 0.999; }
 .opening:not([hidden]) ~ .legend { visibility: hidden; }
 .hook-line { text-shadow: 0 1px 3px #0c0a08, 0 0 12px #0c0a08; }
 /* No box of its own for the label layer. As a full-screen layer stacked behind the status box,
@@ -928,3 +931,58 @@ body.list-mode #sky { visibility: hidden; }
 
 /* Enlarged text makes the footer taller than its fixed height limit, which cut off its last line. */
 .foot { max-height: none; }
+
+/* Phones held upright: the intro card sat over the lower half of the galaxy. A tighter card, with Skip
+   beside the text instead of under it, leaves the galaxy in view from the first second. */
+@media (max-width: 600px) and (orientation: portrait) {
+  .opening {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    align-items: center;
+    padding: 9px 12px 10px;
+  }
+  .opening .eyebrow { grid-column: 1; margin: 0 0 2px; font-size: 10px; }
+  .opening h2 { grid-column: 1; margin: 0 0 3px; font-size: 22px; }
+  .opening p:not(.eyebrow) { grid-column: 1; margin: 0; font-size: 14px; line-height: 1.3; }
+  .opening button { grid-column: 2; grid-row: 1 / span 3; padding: 7px 12px; }
+  /* Sit just above the Play bar, in the space the status key uses later, so the card stays off the galaxy. */
+  .opening { bottom: calc(var(--time-top, 120px) + 8px); }
+}
+
+/* Short phones: the header already says "Independent community project", so the card drops that line
+   and its lower edge sits on the Play bar, leaving the galaxy above it. */
+@media (max-width: 600px) and (orientation: portrait) and (max-height: 720px) {
+  .opening .eyebrow { display: none; }
+  .opening { padding: 8px 12px 8px; bottom: calc(var(--time-top, 120px) + 6px); }
+  .opening h2 { font-size: 21px; }
+}
+
+/* Very short phones: a slim one-block card under the galaxy. The sentence under the title waits for taller screens. */
+@media (max-width: 600px) and (orientation: portrait) and (max-height: 700px) {
+  .opening p:not(.eyebrow) { display: none; }
+  .opening h2 { margin: 0; font-size: 20px; }
+  .opening { padding: 8px 12px; }
+}
+
+/* Phones held sideways: the intro card covered the header and most of the galaxy. A slim card in the
+   lower left corner, title and Skip side by side, keeps the header and the galaxy in view. */
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 1000px) {
+  .opening {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 14px;
+    align-items: center;
+    left: 16px;
+    right: auto;
+    top: auto;
+    bottom: calc(var(--time-top, 90px) + 8px);
+    width: auto;
+    max-width: calc(100vw - 32px);
+    max-height: none;
+    padding: 7px 10px 7px 12px;
+  }
+  .opening .eyebrow, .opening p:not(.eyebrow) { display: none; }
+  .opening h2 { margin: 0; font-size: 20px; white-space: nowrap; }
+  .opening button { padding: 5px 12px; }
+}
