@@ -66,11 +66,9 @@
       </header>
 
       <p id="hook-line" class="hook-line">Every proposal is a star. Light is status.</p>
-      <div id="opening" class="opening">
-        <p class="eyebrow">Independent community project</p>
-        <h2>Every proposal is a star.</h2>
-        <p>Light is the document’s status. Hover or click a star to inspect what it proposes and which other SIMDs it links to.</p>
-        <button type="button" id="opening-skip">Skip</button>
+      <div id="opening" class="opening" role="note" aria-label="How to use the map">
+        <p class="opening-hint"><strong>Every proposal is a star.</strong> Click or tap any star to read it.</p>
+        <button type="button" id="opening-skip" aria-label="Dismiss this hint">Got it</button>
       </div>
       <div id="demo-open" class="demo-open" hidden>
         <p class="eyebrow">Independent community project</p>
@@ -301,6 +299,8 @@
       <p id="load-error-msg">Could not load the proposal snapshot right now. Check your connection and try again.</p>
       <button type="button" id="load-retry">Retry</button>
     </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
     <script type="module" src="./src/main.js"></script>
   </body>

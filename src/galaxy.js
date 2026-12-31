@@ -1373,7 +1373,7 @@ export class Galaxy {
   resize() {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const ratio = Math.min(window.devicePixelRatio || 1, this.quality === 0 ? 1 : this.quality === 1 ? 1.25 : 1.5);
+    const ratio = Math.min(window.devicePixelRatio || 1, this.lowPower ? 0.85 : this.quality === 0 ? 1 : this.quality === 1 ? 1.25 : 1.5);
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / Math.max(1, h);
@@ -2006,11 +2006,19 @@ export class Galaxy {
 
     this.frames = (this.frames || 0) + 1;
     this.fpsTime = (this.fpsTime || 0) + dt;
-    if (this.fpsTime > 1.5) {
+    // Check early and often at first, so a weak device drops to a lighter picture within about a second.
+    const window_ = (this.qualityChecks || 0) < 3 ? 0.6 : 1.5;
+    if (this.fpsTime > window_) {
       const fps = this.frames / this.fpsTime;
+      this.qualityChecks = (this.qualityChecks || 0) + 1;
       if (!this.lockQuality && fps < 36 && this.quality > 0) {
-        this.quality -= 1;
+        this.quality = fps < 20 ? 0 : this.quality - 1;
         this.arms.geometry.setDrawRange(0, this.quality === 0 ? 7000 : 18000);
+        this.resize();
+      } else if (!this.lockQuality && fps < 24 && this.quality === 0 && !this.lowPower) {
+        // Still slow at the lowest level: draw fewer pixels and fewer arm particles.
+        this.lowPower = true;
+        this.arms.geometry.setDrawRange(0, 3500);
         this.resize();
       }
       this.frames = 0;

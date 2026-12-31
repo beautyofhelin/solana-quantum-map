@@ -1326,26 +1326,9 @@ function bindUi() {
   $("card-close").addEventListener("click", closeCard);
   $("copy-link").addEventListener("click", async () => {
     const btn = $("copy-link");
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(location.href);
-      copied = true;
-    } catch {
-      try {
-        const tmp = document.createElement("textarea");
-        tmp.value = location.href;
-        tmp.setAttribute("readonly", "");
-        tmp.style.position = "fixed";
-        tmp.style.opacity = "0";
-        document.body.appendChild(tmp);
-        tmp.select();
-        copied = document.execCommand("copy");
-        tmp.remove();
-      } catch {
-        copied = false;
-      }
-    }
+    const copied = await copyText(location.href);
     btn.textContent = copied ? "Link copied" : "Copy the address bar";
+    showToast(copied ? "Link to this star copied." : "Could not copy. Copy the address from the address bar.");
     setTimeout(() => { btn.textContent = "Copy link to this star"; }, 1400);
   });
   $("card").addEventListener("click", (event) => {
@@ -1452,7 +1435,10 @@ function bindUi() {
       startAfterglowTimer();
     }
   });
-  $("opening-skip").addEventListener("click", skipOpening);
+  $("opening-skip").addEventListener("click", () => {
+    dismissHint();
+    $("search").focus({ preventScroll: true });
+  });
   $("legend-reset")?.addEventListener("click", () => {
     state.hiddenStatuses.clear();
     renderLegend();
@@ -1530,7 +1516,7 @@ function bindUi() {
     if (event.key === "c" || event.key === "C") setChanges($("changes").hidden);
     if (event.key === "t" || event.key === "T") setTrail($("trail").hidden);
     if (event.key === "a" || event.key === "A") setAfterglow($("afterglow").hidden);
-    if (event.key === "Escape") skipOpening();
+    if (event.key === "Escape" && !$("opening").hidden) dismissHint();
     if (event.key === " ") {
       event.preventDefault();
       $("play-btn").click();
@@ -1553,8 +1539,76 @@ function webglOk() {
   }
 }
 
+const HINT_KEY = "sqm-hint-dismissed";
+
+function hintDismissed() {
+  try {
+    return localStorage.getItem(HINT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Copies text with the async clipboard API, then the older selection copy if that is missing or refused. */
+async function copyText(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall through to the selection-based copy.
+  }
+  const active = document.activeElement;
+  try {
+    const tmp = document.createElement("textarea");
+    tmp.value = text;
+    tmp.setAttribute("readonly", "");
+    tmp.setAttribute("aria-hidden", "true");
+    tmp.style.position = "fixed";
+    tmp.style.top = "0";
+    tmp.style.left = "0";
+    tmp.style.opacity = "0";
+    tmp.style.pointerEvents = "none";
+    (active?.closest("dialog, [role=dialog]") || document.body).appendChild(tmp);
+    tmp.focus({ preventScroll: true });
+    tmp.select();
+    tmp.setSelectionRange(0, text.length);
+    const ok = document.execCommand("copy");
+    tmp.remove();
+    if (active instanceof HTMLElement) active.focus({ preventScroll: true });
+    return ok;
+  } catch {
+    if (active instanceof HTMLElement) active.focus({ preventScroll: true });
+    return false;
+  }
+}
+
+let toastTimer = 0;
+function showToast(message) {
+  const toast = $("toast");
+  if (!toast) return;
+  toast.textContent = message;
+  toast.hidden = false;
+  toast.classList.remove("is-leaving");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.classList.add("is-leaving");
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 220);
+  }, 2400);
+}
+
 function skipOpening() {
   $("opening").hidden = true;
+}
+
+function dismissHint() {
+  skipOpening();
+  try {
+    localStorage.setItem(HINT_KEY, "1");
+  } catch {
+    // Storage can be blocked; the hint simply shows again next visit.
+  }
 }
 
 function setChanges(on) {
@@ -2087,15 +2141,11 @@ function bindCompare() {
   });
   $("compare-copy").addEventListener("click", async () => {
     const btn = $("compare-copy");
-    let copied = false;
-    try {
-      await navigator.clipboard.writeText(location.href);
-      copied = true;
-    } catch {
-      copied = false;
-    }
+    const copied = await copyText(location.href);
     btn.textContent = copied ? "Link copied" : "Copy failed";
-    setCompareStatus(copied ? "Link to this comparison copied." : "Could not copy. Copy the address from the address bar.");
+    const message = copied ? "Link to this comparison copied." : "Could not copy. Copy the address from the address bar.";
+    setCompareStatus(message);
+    showToast(message);
     setTimeout(() => { btn.textContent = "Copy link to this comparison"; }, 1800);
   });
   for (const side of ["a", "b"]) {
@@ -2224,8 +2274,8 @@ async function main() {
   bindCompare();
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduced || params().get("film") === "1" || params().get("demo") === "1" || params().get("still") === "1") skipOpening();
-  else setTimeout(skipOpening, 5000);
+  // The hint stays until the visitor closes it, and a closed hint stays closed on later visits.
+  if (hintDismissed() || reduced || params().get("film") === "1" || params().get("demo") === "1" || params().get("still") === "1" || params().get("clean") === "1") skipOpening();
   if (!webglOk()) {
     $("no-webgl").hidden = false;
     setList(true);
