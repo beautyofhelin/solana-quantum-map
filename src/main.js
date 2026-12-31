@@ -283,6 +283,9 @@ function updateExit() {
 function resetView() {
   closeCard();
   setList(false);
+  setChanges(false);
+  setTrail(false);
+  $("quantum-btn")?.setAttribute("aria-pressed", "false");
   $("storm-layer").hidden = true;
   $("storm-labels").hidden = true;
   state.galaxy?.stopStorm();
@@ -335,11 +338,13 @@ function toggleConstellation() {
   }
   state.galaxy.clearFocus();
   hideConstellationLabels();
+  $("quantum-btn")?.setAttribute("aria-pressed", "false");
 }
 
 function showConstellation() {
   const ids = quantumIds();
   state.galaxy?.focusConstellation(ids);
+  $("quantum-btn")?.setAttribute("aria-pressed", "true");
   const root = $("constellation-labels");
   root.hidden = false;
   root.innerHTML = ids.map((id) => {
@@ -1084,17 +1089,36 @@ function bindUi() {
   }, true);
   $("card-close").addEventListener("click", closeCard);
   $("copy-link").addEventListener("click", async () => {
-    await navigator.clipboard.writeText(location.href);
-    $("copy-link").textContent = "Link copied";
-    setTimeout(() => { $("copy-link").textContent = "Copy link to this star"; }, 1200);
+    const btn = $("copy-link");
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(location.href);
+      copied = true;
+    } catch {
+      try {
+        const tmp = document.createElement("textarea");
+        tmp.value = location.href;
+        tmp.setAttribute("readonly", "");
+        tmp.style.position = "fixed";
+        tmp.style.opacity = "0";
+        document.body.appendChild(tmp);
+        tmp.select();
+        copied = document.execCommand("copy");
+        tmp.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    btn.textContent = copied ? "Link copied" : "Copy the address bar";
+    setTimeout(() => { btn.textContent = "Copy link to this star"; }, 1400);
   });
   $("card").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-related]");
     if (button && state.data.proposals.some((item) => item.id === button.dataset.related)) openCard(button.dataset.related);
   });
-  $("changes-btn").addEventListener("click", () => setChanges(true));
+  $("changes-btn").addEventListener("click", () => setChanges($("changes").hidden));
   $("changes-close").addEventListener("click", () => setChanges(false));
-  $("trail-btn").addEventListener("click", () => setTrail(true));
+  $("trail-btn").addEventListener("click", () => setTrail($("trail").hidden));
   $("trail-close").addEventListener("click", () => setTrail(false));
   $("opening-skip").addEventListener("click", skipOpening);
   $("changes").addEventListener("click", (event) => {
@@ -1124,6 +1148,7 @@ function bindUi() {
   $("scrub").addEventListener("input", (event) => {
     state.playing = false;
     $("play-btn").textContent = "Play";
+    $("play-btn").setAttribute("aria-pressed", "false");
     state.galaxy?.holdCamera();
     revealFromScrub(event.target.value);
   });
@@ -1152,6 +1177,12 @@ function bindUi() {
       event.preventDefault();
       $("play-btn").click();
     }
+    if (event.key === "ArrowLeft") { event.preventDefault(); state.galaxy?.nudgeCamera(0.14, 0); }
+    if (event.key === "ArrowRight") { event.preventDefault(); state.galaxy?.nudgeCamera(-0.14, 0); }
+    if (event.key === "ArrowUp") { event.preventDefault(); state.galaxy?.nudgeCamera(0, -0.09); }
+    if (event.key === "ArrowDown") { event.preventDefault(); state.galaxy?.nudgeCamera(0, 0.09); }
+    if (event.key === "+" || event.key === "=") { event.preventDefault(); state.galaxy?.nudgeCamera(0, 0, -8); }
+    if (event.key === "-" || event.key === "_") { event.preventDefault(); state.galaxy?.nudgeCamera(0, 0, 8); }
   });
 }
 
@@ -1170,6 +1201,7 @@ function skipOpening() {
 
 function setChanges(on) {
   $("changes").hidden = !on;
+  $("changes-btn")?.setAttribute("aria-pressed", on ? "true" : "false");
   if (on) {
     setTrail(false);
     if (state.list) setList(false);
@@ -1182,6 +1214,7 @@ function setChanges(on) {
 
 function setTrail(on) {
   $("trail").hidden = !on;
+  $("trail-btn")?.setAttribute("aria-pressed", on ? "true" : "false");
   if (on) {
     setChanges(false);
     if (state.list) setList(false);

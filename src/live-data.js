@@ -16,8 +16,6 @@ function bundledDataUrl(file) {
   return `${base}data/${file}`;
 }
 
-const TREE_URL = "https://api.github.com/repos/beautyofhelin/solana-quantum-map/git/trees";
-
 const FETCH_MS = 8000;
 
 export function validateSnapshot(next, previous) {
@@ -135,18 +133,13 @@ export async function loadLiveData(fetchImpl = fetch) {
   let source = "bundled";
 
   for (const remote of LIVE_DATA_SOURCES) {
-    const tree = await readJson(`${TREE_URL}/${remote.ref}?recursive=1`, fetchImpl);
-    const paths = new Set((tree?.tree || []).map((entry) => entry.path));
-    if (!paths.has("public/data/galaxy.json")) continue;
     const remoteSnapshot = await readJson(`${remote.data}/galaxy.json`, fetchImpl);
     const chosen = chooseSnapshot(bundledSnapshot, remoteSnapshot);
     if (chosen === bundledSnapshot) continue;
     snapshot = chosen;
     source = remote.name;
-    if (paths.has("public/data/changes.json")) {
-      const remoteHistory = await readJson(`${remote.data}/changes.json`, fetchImpl);
-      history = chooseHistory(bundledHistory, remoteHistory);
-    }
+    const remoteHistory = await readJson(`${remote.data}/changes.json`, fetchImpl);
+    history = chooseHistory(bundledHistory, remoteHistory);
     break;
   }
 

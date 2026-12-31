@@ -54,7 +54,6 @@ test("a failed remote read keeps the bundled snapshot", async () => {
     if (String(url).endsWith("data/changes.json") && !String(url).includes("githubusercontent.com")) {
       return { ok: true, json: async () => history };
     }
-    if (String(url).includes("/git/trees/")) return { ok: true, json: async () => ({ tree: [{ path: "README.md" }] }) };
     return { ok: false, json: async () => ({}) };
   };
   const live = await loadLiveData(fetchImpl);
@@ -70,9 +69,6 @@ test("a valid newer main snapshot is used when GitHub returns it", async () => {
     const href = String(url);
     if (href.endsWith("data/galaxy.json") && !href.includes("githubusercontent.com")) return { ok: true, json: async () => snapshot };
     if (href.endsWith("data/changes.json") && !href.includes("githubusercontent.com")) return { ok: true, json: async () => history };
-    if (href.includes("/git/trees/main")) {
-      return { ok: true, json: async () => ({ tree: [{ path: "public/data/galaxy.json" }, { path: "public/data/changes.json" }] }) };
-    }
     if (href.includes("/main/") && href.endsWith("galaxy.json")) return { ok: true, json: async () => remote };
     if (href.includes("/main/") && href.endsWith("changes.json")) return { ok: true, json: async () => remoteHistory };
     return { ok: false, json: async () => ({}) };

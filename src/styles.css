@@ -789,8 +789,14 @@ body.clean .exit-btn { cursor: pointer; }
   body.list-mode .list .list-head p { margin: 0; }
 }
 
-/* While the list is open, the status box steps aside on every screen size, so no piece of its text shows under the list's bottom edge. */
-body.list-mode .legend { visibility: hidden; }
+/* While the list is open, the status box and hook line step aside on every screen size, so nothing overlaps or peeks under the list. */
+body.list-mode .legend,
+body.list-mode .hook-line { visibility: hidden; }
+
+/* On phones, tablets, and short screens, a bottom-sheet panel (Recent changes / Quantum trail) clears the lower chrome so nothing collides behind it. */
+@media (max-width: 820px), (max-height: 600px) {
+  body:has(.panel:not([hidden])) :is(.foot, .time, .opening, .hook-line, .legend) { visibility: hidden; }
+}
 
 
 /* "Status key" button: only on small or short screens, where the status box starts closed so the map stays visible. */

@@ -955,21 +955,60 @@ export class Galaxy {
     });
   }
 
+  nudgeCamera(dTheta, dPhi, dRadius = 0) {
+    this.cam.targetTheta += dTheta;
+    this.cam.targetPhi = Math.min(1.42, Math.max(0.38, this.cam.targetPhi + dPhi));
+    if (dRadius) {
+      this.cam.targetRadius = Math.min(170, Math.max(14, this.cam.targetRadius + dRadius));
+    }
+  }
+
   bind() {
     const el = this.canvas;
+    const active = new Map();
+    let pinchDist = 0;
+
+    const twoFingerDist = () => {
+      if (active.size < 2) return 0;
+      const [a, b] = active.values();
+      return Math.hypot(a.x - b.x, a.y - b.y);
+    };
+
     el.addEventListener("pointerdown", (event) => {
-      this.pointer.down = true;
-      this.pointer.lx = event.clientX;
-      this.pointer.ly = event.clientY;
-      this.pointer.moved = false;
-      // Touch: remember where every visible star is when the finger lands, so the pick matches what the person saw.
-      this.pointer.touch = event.pointerType === "touch";
-      this.pointer.sx = event.clientX;
-      this.pointer.sy = event.clientY;
-      this.pointer.seen = this.pointer.touch ? this.starScreenPositions() : null;
-      el.setPointerCapture(event.pointerId);
+      active.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (active.size === 1) {
+        this.pointer.down = true;
+        this.pointer.lx = event.clientX;
+        this.pointer.ly = event.clientY;
+        this.pointer.moved = false;
+        // Touch: remember where every visible star is when the finger lands, so the pick matches what the person saw.
+        this.pointer.touch = event.pointerType === "touch";
+        this.pointer.sx = event.clientX;
+        this.pointer.sy = event.clientY;
+        this.pointer.seen = this.pointer.touch ? this.starScreenPositions() : null;
+      } else {
+        this.pointer.moved = true;
+        this.pointer.seen = null;
+        pinchDist = twoFingerDist();
+      }
+      try {
+        el.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore browsers or synthetic events that disallow capturing this pointer id.
+      }
     });
     el.addEventListener("pointermove", (event) => {
+      if (!active.has(event.pointerId)) return;
+      active.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (active.size >= 2) {
+        const nextDist = twoFingerDist();
+        if (pinchDist > 0 && nextDist > 0) {
+          const delta = pinchDist - nextDist;
+          this.cam.targetRadius = Math.min(170, Math.max(14, this.cam.targetRadius + delta * 0.25));
+        }
+        pinchDist = nextDist;
+        return;
+      }
       if (!this.pointer.down) return;
       const dx = event.clientX - this.pointer.lx;
       const dy = event.clientY - this.pointer.ly;
@@ -980,6 +1019,20 @@ export class Galaxy {
       this.pointer.ly = event.clientY;
     });
     el.addEventListener("pointerup", (event) => {
+      active.delete(event.pointerId);
+      pinchDist = twoFingerDist();
+      try {
+        if (el.hasPointerCapture?.(event.pointerId)) el.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore already-released capture.
+      }
+      if (active.size === 1) {
+        const [rem] = active.values();
+        this.pointer.lx = rem.x;
+        this.pointer.ly = rem.y;
+        this.pointer.moved = true;
+        return;
+      }
       this.pointer.down = false;
       if (!this.pointer.moved) {
         if (this.pointer.touch && this.pointer.seen) this.pickTouch(this.pointer.sx, this.pointer.sy, this.pointer.seen);
@@ -989,15 +1042,18 @@ export class Galaxy {
     });
     // A cancelled touch (the browser takes over the gesture) or a lost capture ends the drag without picking a star,
     // so the map does not keep turning when the pointer moves again.
-    const dropDrag = () => {
-      this.pointer.down = false;
+    const dropDrag = (event) => {
+      if (event?.pointerId != null) active.delete(event.pointerId);
+      else active.clear();
+      pinchDist = twoFingerDist();
+      if (active.size === 0) this.pointer.down = false;
       this.pointer.moved = true;
       this.pointer.seen = null;
     };
     el.addEventListener("pointercancel", dropDrag);
     el.addEventListener("lostpointercapture", dropDrag);
     // Leaving the window while the mouse is held down ends the drag too.
-    window.addEventListener("blur", dropDrag);
+    window.addEventListener("blur", () => dropDrag());
     el.addEventListener("wheel", (event) => {
       event.preventDefault();
       this.cam.targetRadius = Math.min(170, Math.max(14, this.cam.targetRadius + event.deltaY * 0.035));
