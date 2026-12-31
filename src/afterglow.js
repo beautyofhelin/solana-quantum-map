@@ -322,24 +322,76 @@ async function fetchRpcBlockTime(cluster, slot, fetchImpl) {
   }
 }
 
+
+function isCount(value) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
 async function fetchBlueshiftIndex(cluster, fetchImpl) {
+  const get = (path) => fetchJsonWithTimeout(cluster.apiBase + path, { method: "GET" }, fetchImpl)
+    .then((value) => ({ ok: true, value }))
+    .catch((err) => ({ ok: false, error: err?.name === "AbortError" ? "Timed out" : (err?.message || "Unavailable") }));
+  const [summary, checkpoints, pending, validators] = await Promise.all([
+    get("/v1/summary"),
+    get("/v1/checkpoints?limit=6"),
+    get("/v1/pending"),
+    get("/v1/validators"),
+  ]);
+  const summaryOk = summary.ok && summary.value && typeof summary.value === "object"
+    && isCount(summary.value.total_validators) && isCount(summary.value.registered_validators);
+  if (!summaryOk) {
+    return { ok: false, error: summary.ok ? "Malformed summary payload" : summary.error };
+  }
+  return {
+    ok: true,
+    summary: summary.value,
+    checkpoints: checkpoints.ok && Array.isArray(checkpoints.value) ? checkpoints.value : [],
+    checkpointsOk: checkpoints.ok && Array.isArray(checkpoints.value),
+    pending: pending.ok && Array.isArray(pending.value) ? pending.value : [],
+    pendingOk: pending.ok && Array.isArray(pending.value),
+    validators: validators.ok && Array.isArray(validators.value)
+      ? validators.value.filter((v) => v && typeof v.vote === "string")
+      : null,
+  };
+}
+
+async function rpcCall(cluster, method, params, fetchImpl, timeoutMs = REQUEST_TIMEOUT_MS) {
+  const payload = await fetchJsonWithTimeout(
+    cluster.rpcUrl,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 3, method, params }) },
+    fetchImpl,
+    timeoutMs,
+  );
+  if (payload?.error) throw new Error(payload.error.message || "RPC error");
+  return payload?.result ?? null;
+}
+
+async function fetchRpcEpoch(cluster, fetchImpl) {
+  if (!cluster.rpcUrl) return null;
   try {
-    const [summary, checkpoints, pending] = await Promise.all([
-      fetchJsonWithTimeout(`${cluster.apiBase}/v1/summary`, { method: "GET" }, fetchImpl),
-      fetchJsonWithTimeout(`${cluster.apiBase}/v1/checkpoints?limit=6`, { method: "GET" }, fetchImpl),
-      fetchJsonWithTimeout(`${cluster.apiBase}/v1/pending`, { method: "GET" }, fetchImpl),
-    ]);
-    if (!summary || typeof summary !== "object" || typeof summary.total_validators !== "number") {
-      throw new Error("Malformed summary payload");
-    }
-    return {
-      ok: true,
-      summary,
-      checkpoints: Array.isArray(checkpoints) ? checkpoints : [],
-      pending: Array.isArray(pending) ? pending : [],
-    };
-  } catch (err) {
-    return { ok: false, error: err?.message || "Index unavailable" };
+    const info = await rpcCall(cluster, "getEpochInfo", [{ commitment: "finalized" }], fetchImpl, 5_000);
+    return isCount(info?.epoch) ? info.epoch : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Block time for a slot. getBlockTime fails once a slot leaves the RPC's ledger window,
+ * so fall back to the nearest produced block at or after it (bounded scan).
+ */
+async function fetchSlotTime(cluster, slot, fetchImpl) {
+  if (!cluster.rpcUrl || !isCount(slot) || slot <= 0) return null;
+  const direct = await fetchRpcBlockTime(cluster, slot, fetchImpl);
+  if (direct) return { time: direct, slot, exact: true };
+  try {
+    const blocks = await rpcCall(cluster, "getBlocks", [slot, slot + 150, { commitment: "finalized" }], fetchImpl, 5_000);
+    const near = Array.isArray(blocks) ? blocks.find((b) => isCount(b) && b >= slot) : null;
+    if (!near) return null;
+    const time = await fetchRpcBlockTime(cluster, near, fetchImpl);
+    return time ? { time, slot: near, exact: near === slot } : null;
+  } catch {
+    return null;
   }
 }
 
@@ -349,9 +401,10 @@ async function fetchBlueshiftIndex(cluster, fetchImpl) {
  */
 export async function fetchClusterSnapshot(clusterId = "mainnet", fetchImpl = fetch) {
   const cluster = CLUSTERS[clusterId] || CLUSTERS.mainnet;
-  const [api, rpc] = await Promise.all([
+  const [api, rpc, chainEpoch] = await Promise.all([
     fetchBlueshiftIndex(cluster, fetchImpl),
     fetchRpcLatest(cluster, fetchImpl),
+    fetchRpcEpoch(cluster, fetchImpl),
   ]);
 
   if (!api.ok && !rpc.ok) {
@@ -373,7 +426,19 @@ export async function fetchClusterSnapshot(clusterId = "mainnet", fetchImpl = fe
         ? api.summary.latest_finalized_slot
         : null;
 
-  const blockTime = latestSlot ? await fetchRpcBlockTime(cluster, latestSlot, fetchImpl) : null;
+  const validators = api.ok && Array.isArray(api.validators) ? api.validators : null;
+  const registrationSlots = validators
+    ? [...new Set(validators.map((v) => v.registered_slot).filter((n) => isCount(n) && n > 0))].sort((a, b) => a - b).slice(0, 8)
+    : [];
+
+  const [blockTime, ...registrationTimes] = await Promise.all([
+    latestSlot ? fetchRpcBlockTime(cluster, latestSlot, fetchImpl) : Promise.resolve(null),
+    ...registrationSlots.map((slot) => fetchSlotTime(cluster, slot, fetchImpl)),
+  ]);
+  const slotTimes = {};
+  registrationSlots.forEach((slot, index) => {
+    if (registrationTimes[index]) slotTimes[slot] = registrationTimes[index];
+  });
 
   let rpcCrossCheck = "unavailable";
   if (rpc.ok) {
@@ -399,10 +464,73 @@ export async function fetchClusterSnapshot(clusterId = "mainnet", fetchImpl = fe
     fetchedAt: Date.now(),
     api,
     rpc,
+    chainEpoch,
     latestSlot,
     blockTime,
+    slotTimes,
     rpcCrossCheck,
   };
+}
+
+export function formatDateTime(unixSeconds) {
+  if (typeof unixSeconds !== "number" || !Number.isFinite(unixSeconds) || unixSeconds <= 0) return null;
+  return new Date(unixSeconds * 1000).toLocaleString("en-GB", {
+    day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC",
+  }) + " UTC";
+}
+
+
+function pctWidth(value) {
+  return Math.max(0, Math.min(100, Number(value) || 0));
+}
+
+function linkOrText(url, text, title = null) {
+  const t = escapeHtml(text);
+  const ti = title ? ' title="' + escapeHtml(title) + '"' : "";
+  return url ? '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer"' + ti + ">" + t + "</a>" : "<span" + ti + ">" + t + "</span>";
+}
+
+function renderIntro() {
+  return [
+    '<div class="ag-intro">',
+    '<p class="ag-lede"><strong>Afterglow</strong> is an optional add-on from Blueshift: validators that join it add a quantum-safe signature to regular “checkpoints” of Solana’s history, so there is a record a future quantum computer could not forge.</p>',
+    '<p class="ag-intro-meta">Built by Blueshift · <span class="ag-flags">Optional · Experimental · Unaudited</span></p>',
+    "</div>",
+  ].join("\n");
+}
+
+function renderRegistrations(cluster, snapshot, validators, summary) {
+  const label = escapeHtml(cluster.label);
+  if (!validators) {
+    return '<section class="ag-section"><h3>Registered validators</h3><p class="ag-micro">The list of registered validators is unavailable because Blueshift’s index did not return it.</p></section>';
+  }
+  if (!validators.length) {
+    const total = isCount(summary?.total_validators) ? " of the " + escapeHtml(String(summary.total_validators)) + " validators" : "";
+    return '<section class="ag-section"><h3>Registered validators</h3><p class="ag-micro">None' + total + " on " + label + " " + (total ? "have" : "has") + " registered a quantum-safe key yet.</p></section>";
+  }
+  const sorted = [...validators].sort((a, b) => (a.registered_slot || 0) - (b.registered_slot || 0));
+  const shown = sorted.slice(0, 8);
+  const rows = shown.map((v) => {
+    const when = snapshot.slotTimes?.[v.registered_slot];
+    const whenText = when ? formatDateTime(when.time) : null;
+    const slotUrl = explorerUrl("block", v.registered_slot, cluster.id);
+    const voteUrl = explorerUrl("address", v.vote, cluster.id);
+    const lockText = v.locked === true ? "Locked key" : v.locked === false ? "Key not locked" : "Lock state unknown";
+    const signed = isCount(v.last_signed_slot) && v.last_signed_slot > 0
+      ? "Last signed slot " + formatSlot(v.last_signed_slot)
+      : "No finalized checkpoint signed yet";
+    return '<li class="ag-reg-row">'
+      + '<div class="ag-reg-top"><strong>' + linkOrText(voteUrl, shortKey(v.vote, 5, 5), v.vote) + '</strong><span class="ag-reg-stake">' + escapeHtml(formatPct(v.stake_pct)) + " of stake</span></div>"
+      + '<div class="ag-reg-sub"><span>Registered ' + (whenText ? escapeHtml(whenText) + " · " : "") + linkOrText(slotUrl, "slot " + formatSlot(v.registered_slot)) + "</span>"
+      + "<span>" + escapeHtml(lockText) + " · " + escapeHtml(signed) + "</span></div>"
+      + "</li>";
+  }).join("");
+  const more = sorted.length > shown.length
+    ? '<p class="ag-micro">Showing the first ' + shown.length + " of " + sorted.length + " registered validators, earliest first.</p>"
+    : "";
+  return '<section class="ag-section"><div class="ag-sec-head"><h3>Registered validators</h3><span class="ag-epoch">Earliest first</span></div>'
+    + '<ol class="ag-reg-list">' + rows + "</ol>" + more
+    + '<p class="ag-micro">From Blueshift’s index. Registration times are the Solana block time of the registration slot.</p></section>';
 }
 
 /**
@@ -415,40 +543,32 @@ export function renderAfterglowBody({
   loading = false,
   lastGoodAt = null,
   error = false,
+  refreshing = false,
   availableSimds = new Set(["0759", "0772", "0791"]),
 }) {
   const cluster = CLUSTERS[clusterId] || CLUSTERS.mainnet;
+  const label = escapeHtml(cluster.label);
 
   const testBanner = cluster.isTest
-    ? `<p class="ag-test-banner"><strong>Test network (${escapeHtml(cluster.label)})</strong> — test activity here is separate from mainnet finality.</p>`
+    ? '<p class="ag-test-banner"><strong>Test network (' + label + ")</strong> — activity here is separate from Solana mainnet.</p>"
     : "";
 
-  let mainHtml = "";
+  let mainHtml = renderIntro();
 
-  if (loading && !snapshot) {
-    mainHtml = `
-      <div class="ag-state ag-state-loading" role="status">
-        <p class="ag-state-title">Reading live ${escapeHtml(cluster.label)} state…</p>
-        <p class="ag-state-sub">Checking Blueshift’s index and the onchain Latest account.</p>
-      </div>
-    `;
-  } else if (error || !snapshot || !snapshot.ok) {
+  if (loading && !snapshot && !error) {
+    mainHtml += '<div class="ag-state ag-state-loading" role="status"><p class="ag-state-title">Checking ' + label + '…</p><p class="ag-state-sub">Reading Blueshift’s index and the Afterglow record on Solana.</p></div>';
+  } else if ((error && !snapshot) || !snapshot || !snapshot.ok) {
     const lastText = lastGoodAt
-      ? `Last successful update: ${escapeHtml(formatUpdatedTime(lastGoodAt))}.`
-      : "No successful update recorded in this session.";
-    mainHtml = `
-      <div class="ag-state ag-state-error" role="alert">
-        <p class="ag-state-title">Data unavailable</p>
-        <p class="ag-state-sub">Could not reach Blueshift’s ${escapeHtml(cluster.label)} index or the public RPC. ${lastText}</p>
-        <button type="button" class="ag-retry-btn" data-ag-action="refresh">Retry now</button>
-      </div>
-    `;
+      ? "Last successful update: " + escapeHtml(formatUpdatedTime(lastGoodAt)) + "."
+      : "Nothing has loaded yet in this visit.";
+    mainHtml += '<div class="ag-state ag-state-error" role="alert"><p class="ag-state-title">Data unavailable</p><p class="ag-state-sub">Could not reach Blueshift’s ' + label + " index or the public Solana RPC. " + lastText + '</p><button type="button" class="ag-retry-btn" data-ag-action="refresh">Retry now</button></div>';
   } else {
     const apiOk = snapshot.api?.ok;
     const rpcOk = snapshot.rpc?.ok;
     const summary = apiOk ? snapshot.api.summary : null;
     const checkpoints = apiOk ? snapshot.api.checkpoints : [];
     const pending = apiOk ? snapshot.api.pending : [];
+    const validators = apiOk ? snapshot.api.validators : null;
     const latestCp = checkpoints[0] || null;
     const hasCheckpoint = Boolean(latestCp || (rpcOk && snapshot.rpc.hasCheckpoint));
 
@@ -458,31 +578,31 @@ export function renderAfterglowBody({
     const lockedPct = summary?.locked_stake_pct;
     const lockedValidators = summary?.locked_validators;
     const epoch = summary?.epoch;
+    const chainEpoch = snapshot.chainEpoch;
 
-    // Status block
+    if (error) {
+      mainHtml += '<div class="ag-stale" role="status"><p><strong>Couldn’t refresh.</strong> Showing the last good data'
+        + (lastGoodAt ? " from " + escapeHtml(formatUpdatedTime(lastGoodAt)) : "")
+        + '.</p><button type="button" class="ag-retry-btn" data-ag-action="refresh">Retry now</button></div>';
+    }
+
     if (!hasCheckpoint) {
       const headline = cluster.id === "mainnet"
         ? "Deployed on mainnet. No finalized checkpoints yet."
-        : `Deployed on ${escapeHtml(cluster.label)}. No finalized checkpoints yet.`;
+        : "Deployed on " + label + ". No finalized checkpoints yet.";
       let sub = "";
       if (apiOk && pending.length > 0) {
         const p = pending[0];
-        const signerWord = p.signers === 1 ? "validator" : "validators";
-        sub = `${p.signers} ${signerWord} sending offchain signatures (${formatPct(p.signed_stake_pct)} stake at slot ${formatSlot(p.slot)}) — below the ${QUORUM_THRESHOLD_PCT}% finality threshold.`;
+        const signerWord = p.signers === 1 ? "validator is" : "validators are";
+        sub = p.signers + " " + signerWord + " sending signatures for slot " + formatSlot(p.slot) + " (" + formatPct(p.signed_stake_pct) + " of stake). A checkpoint is finalized only when signers hold at least " + QUORUM_THRESHOLD_PCT + "% of stake.";
       } else if (apiOk && registeredValidators === 0) {
-        sub = `No validators have registered a Falcon-512 key on ${cluster.label} yet. A checkpoint finalizes only once ${QUORUM_THRESHOLD_PCT}% of epoch stake signs.`;
+        sub = "No validator on " + cluster.label + " has registered a quantum-safe key yet, so there is nothing to count toward a checkpoint.";
       } else if (!apiOk && rpcOk) {
-        sub = "Direct onchain read confirms the Latest account exists and is empty. Blueshift’s index is currently unreachable.";
+        sub = "The Afterglow record on Solana exists and holds no checkpoint yet. Blueshift’s index is not responding right now.";
       } else {
-        sub = `Waiting for ${QUORUM_THRESHOLD_PCT}% of epoch stake to sign a checkpoint.`;
+        sub = "A checkpoint is finalized only when validators holding at least " + QUORUM_THRESHOLD_PCT + "% of stake sign it.";
       }
-
-      mainHtml += `
-        <div class="ag-state ag-state-empty">
-          <p class="ag-state-title">${headline}</p>
-          <p class="ag-state-sub">${escapeHtml(sub)}</p>
-        </div>
-      `;
+      mainHtml += '<div class="ag-state ag-state-empty"><p class="ag-state-title">' + headline + '</p><p class="ag-state-sub">' + escapeHtml(sub) + "</p></div>";
     } else {
       const slot = latestCp?.slot ?? snapshot.rpc?.slot;
       const signers = latestCp?.signers ?? null;
@@ -494,195 +614,106 @@ export function renderAfterglowBody({
       const blockUrl = explorerUrl("block", slot, cluster.id);
       const quorumUrl = explorerUrl("address", quorumAddr, cluster.id);
 
-      const consistencyBadge = snapshot.rpcCrossCheck === "matches"
-        ? `<span class="ag-pill ag-pill-ok">Matches onchain Latest account</span>`
-        : snapshot.rpcCrossCheck === "rpc-only"
-          ? `<span class="ag-pill">Read directly from onchain Latest account</span>`
-          : snapshot.rpcCrossCheck === "lagging"
-            ? `<span class="ag-pill">Latest account at slot ${escapeHtml(formatSlot(snapshot.rpc?.slot))}</span>`
-            : "";
+      let consistencyBadge = "";
+      if (snapshot.rpcCrossCheck === "matches") consistencyBadge = '<span class="ag-pill ag-pill-ok">Matches the record on Solana</span>';
+      else if (snapshot.rpcCrossCheck === "rpc-only") consistencyBadge = '<span class="ag-pill">Read directly from Solana</span>';
+      else if (snapshot.rpcCrossCheck === "lagging") consistencyBadge = '<span class="ag-pill">Solana record at slot ' + escapeHtml(formatSlot(snapshot.rpc?.slot)) + "</span>";
+      else if (snapshot.rpcCrossCheck === "mismatch" || snapshot.rpcCrossCheck === "inconsistent") consistencyBadge = '<span class="ag-pill ag-pill-warn">Index and Solana record differ</span>';
 
       const pqBadge = pqFinal
-        ? `<span class="ag-pill ag-pill-ok">PQ-final (≥60% locked)</span>`
+        ? '<span class="ag-pill ag-pill-ok">Quantum-safe majority: 60%+ locked</span>'
         : lockedCpPct != null
-          ? `<span class="ag-pill">Not yet PQ-final (&lt;60% locked)</span>`
+          ? '<span class="ag-pill">Locked signers below 60%</span>'
           : "";
 
-      mainHtml += `
-        <div class="ag-state ag-state-live">
-          <div class="ag-state-row">
-            <p class="ag-state-title">Latest finalized checkpoint</p>
-            <div class="ag-pills">${consistencyBadge}${pqBadge}</div>
-          </div>
-          <dl class="ag-kv">
-            <div>
-              <dt>Slot</dt>
-              <dd>${blockUrl ? `<a href="${escapeHtml(blockUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(formatSlot(slot))}</a>` : escapeHtml(formatSlot(slot))}</dd>
-            </div>
-            <div>
-              <dt>Attested block time</dt>
-              <dd>${escapeHtml(formatBlockTime(snapshot.blockTime))}</dd>
-            </div>
-            <div>
-              <dt>Signers</dt>
-              <dd>${signers != null ? escapeHtml(String(signers)) : "Index unavailable"}</dd>
-            </div>
-            <div>
-              <dt>Signed stake</dt>
-              <dd>${signedPct != null ? escapeHtml(formatPct(signedPct)) : "Index unavailable"}</dd>
-            </div>
-            <div>
-              <dt>Locked stake</dt>
-              <dd>${lockedCpPct != null ? escapeHtml(formatPct(lockedCpPct)) : "Unknown"}</dd>
-            </div>
-            ${quorumAddr ? `<div><dt>Quorum account</dt><dd>${quorumUrl ? `<a href="${escapeHtml(quorumUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(shortKey(quorumAddr, 6, 6))}</a>` : escapeHtml(shortKey(quorumAddr, 6, 6))}</dd></div>` : ""}
-            ${bankHash ? `<div class="ag-kv-wide"><dt>Bank hash</dt><dd class="ag-mono" title="${escapeHtml(bankHash)}">${escapeHtml(shortKey(bankHash, 10, 10))}</dd></div>` : ""}
-          </dl>
-          <p class="ag-micro">Consistency checks compare the onchain Latest account with Blueshift’s index; browsers do not independently re-verify Falcon-512 signatures from stored accounts.</p>
-        </div>
-      `;
+      mainHtml += '<div class="ag-state ag-state-live"><div class="ag-state-row"><p class="ag-state-title">Latest finalized checkpoint</p><div class="ag-pills">' + consistencyBadge + pqBadge + "</div></div>"
+        + '<dl class="ag-kv">'
+        + "<div><dt>Slot</dt><dd>" + linkOrText(blockUrl, formatSlot(slot)) + "</dd></div>"
+        + "<div><dt>Block time</dt><dd>" + escapeHtml(formatBlockTime(snapshot.blockTime)) + "</dd></div>"
+        + "<div><dt>Validators that signed</dt><dd>" + (signers != null ? escapeHtml(String(signers)) : "Index unavailable") + "</dd></div>"
+        + "<div><dt>Stake that signed</dt><dd>" + (signedPct != null ? escapeHtml(formatPct(signedPct)) : "Index unavailable") + "</dd></div>"
+        + "<div><dt>Locked stake that signed</dt><dd>" + (lockedCpPct != null ? escapeHtml(formatPct(lockedCpPct)) : "Unknown") + "</dd></div>"
+        + (quorumAddr ? "<div><dt>Checkpoint record</dt><dd>" + linkOrText(quorumUrl, shortKey(quorumAddr, 6, 6), quorumAddr) + "</dd></div>" : "")
+        + (bankHash ? '<div class="ag-kv-wide"><dt>Block fingerprint (bank hash)</dt><dd class="ag-mono" title="' + escapeHtml(bankHash) + '">' + escapeHtml(shortKey(bankHash, 10, 10)) + "</dd></div>" : "")
+        + "</dl>"
+        + '<p class="ag-micro">“Matches the record on Solana” means Blueshift’s index and the onchain record name the same slot and block. This page does not re-check the quantum-safe signatures itself.</p></div>';
     }
 
-    // Progress toward 60% quorum (only when API summary is available — never invent zeros)
     if (apiOk) {
-      const regBar = Math.max(0, Math.min(100, Number(registeredPct) || 0));
-      const lockBar = Math.max(0, Math.min(100, Number(lockedPct) || 0));
-      mainHtml += `
-        <section class="ag-section" aria-label="Progress toward 60% quorum">
-          <div class="ag-sec-head">
-            <h3>Progress toward 60% quorum</h3>
-            ${typeof epoch === "number" ? `<span class="ag-epoch">Epoch ${escapeHtml(String(epoch))}</span>` : ""}
-          </div>
-          <div class="ag-meter" role="img" aria-label="Registered stake ${escapeHtml(formatPct(registeredPct))} of 60% threshold, locked stake ${escapeHtml(formatPct(lockedPct))}">
-            <span class="ag-meter-tick" style="left:20%"></span>
-            <span class="ag-meter-tick" style="left:40%"></span>
-            <span class="ag-meter-tick" style="left:80%"></span>
-            <div class="ag-meter-fill" style="width:${regBar}%"></div>
-            <div class="ag-meter-locked" style="width:${lockBar}%"></div>
-            <span class="ag-meter-mark" style="left:60%" title="60% quorum threshold"></span>
-          </div>
-          <div class="ag-meter-scale">
-            <span class="ag-scale-0">0%</span>
-            <span class="ag-meter-threshold" style="left:60%">60% quorum</span>
-            <span class="ag-scale-100">100%</span>
-          </div>
-          <div class="ag-meter-legend">
-            <span><i class="ag-swatch ag-swatch-reg"></i>Registered</span>
-            <span><i class="ag-swatch ag-swatch-lock"></i>Locked (BLS recovery off)</span>
-          </div>
-          <dl class="ag-stats">
-            <div class="ag-stat-tile">
-              <dt>Validators</dt>
-              <dd>${escapeHtml(String(registeredValidators))} <span class="ag-dim">/ ${escapeHtml(String(totalValidators))}</span></dd>
-            </div>
-            <div class="ag-stat-tile">
-              <dt>Registered stake</dt>
-              <dd>${escapeHtml(formatPct(registeredPct))}</dd>
-            </div>
-            <div class="ag-stat-tile">
-              <dt>Locked stake</dt>
-              <dd>${escapeHtml(formatPct(lockedPct))} <span class="ag-dim">(${escapeHtml(String(lockedValidators))})</span></dd>
-            </div>
-          </dl>
-        </section>
-      `;
+      const regBar = pctWidth(registeredPct);
+      const lockBar = pctWidth(lockedPct);
+      let epochNote = "";
+      if (isCount(chainEpoch) && isCount(epoch) && chainEpoch > epoch) {
+        epochNote = '<p class="ag-micro ag-note">Solana is now in epoch ' + escapeHtml(String(chainEpoch)) + ", but Blueshift’s index still reports epoch " + escapeHtml(String(epoch)) + ". The counts below are for epoch " + escapeHtml(String(epoch)) + ".</p>";
+      } else if (isCount(chainEpoch) && isCount(epoch) && epoch > chainEpoch) {
+        epochNote = '<p class="ag-micro ag-note">Blueshift’s index reports epoch ' + escapeHtml(String(epoch)) + ", ahead of the finalized epoch " + escapeHtml(String(chainEpoch)) + " read from Solana.</p>";
+      }
+      mainHtml += '<section class="ag-section" aria-label="Progress toward a 60% checkpoint">'
+        + '<div class="ag-sec-head"><h3>How close to a checkpoint?</h3>' + (typeof epoch === "number" ? '<span class="ag-epoch">Epoch ' + escapeHtml(String(epoch)) + "</span>" : "") + "</div>"
+        + '<p class="ag-micro ag-lead">A checkpoint counts only when validators holding at least 60% of all stake have joined and signed it.</p>'
+        + epochNote
+        + '<div class="ag-meter" role="img" aria-label="Stake of validators that joined: ' + escapeHtml(formatPct(registeredPct)) + ". Locked stake: " + escapeHtml(formatPct(lockedPct)) + '. Checkpoint threshold: 60%.">'
+        + '<span class="ag-meter-tick" style="left:20%"></span><span class="ag-meter-tick" style="left:40%"></span><span class="ag-meter-tick" style="left:80%"></span>'
+        + '<div class="ag-meter-fill" style="width:' + regBar + '%"></div><div class="ag-meter-locked" style="width:' + lockBar + '%"></div>'
+        + '<span class="ag-meter-mark" style="left:60%" title="60% threshold"></span></div>'
+        + '<div class="ag-meter-scale"><span class="ag-scale-0">0%</span><span class="ag-meter-threshold" style="left:60%">60% needed</span><span class="ag-scale-100">100%</span></div>'
+        + '<div class="ag-meter-legend"><span><i class="ag-swatch ag-swatch-reg"></i>Stake of validators that joined</span><span><i class="ag-swatch ag-swatch-lock"></i>Of that, stake with a locked key</span></div>'
+        + '<dl class="ag-stats">'
+        + '<div class="ag-stat-tile"><dt>Validators joined</dt><dd>' + escapeHtml(String(registeredValidators)) + ' <span class="ag-dim">of ' + escapeHtml(String(totalValidators)) + "</span></dd></div>"
+        + '<div class="ag-stat-tile"><dt>Their stake</dt><dd>' + escapeHtml(formatPct(registeredPct)) + "</dd></div>"
+        + '<div class="ag-stat-tile"><dt>Locked stake</dt><dd>' + escapeHtml(formatPct(lockedPct)) + ' <span class="ag-dim">(' + escapeHtml(String(lockedValidators)) + (lockedValidators === 1 ? " validator)" : " validators)") + "</span></dd></div>"
+        + "</dl>"
+        + '<details class="ag-explain"><summary>What does “locked” mean?</summary><p>A validator joins by registering a quantum-safe key. At first, its older key can still replace that key after a delay. The validator can switch this off, which “locks” the key so the older key can no longer replace it. Locked stake is the stronger measure.</p></details>'
+        + "</section>";
+      mainHtml += renderRegistrations(cluster, snapshot, validators, summary);
     } else {
-      mainHtml += `
-        <section class="ag-section">
-          <h3>Progress toward 60% quorum</h3>
-          <p class="ag-micro">Validator registration counts are unavailable because Blueshift’s index did not respond.</p>
-        </section>
-      `;
+      mainHtml += '<section class="ag-section"><h3>How close to a checkpoint?</h3><p class="ag-micro">How many validators joined is unavailable because Blueshift’s index did not respond.</p></section>';
     }
 
-    // Recent finalized checkpoints
     if (checkpoints.length > 0) {
       const rows = checkpoints.slice(0, 6).map((cp) => {
         const blockUrl = explorerUrl("block", cp.slot, cluster.id);
         const firstTx = Array.isArray(cp.txs) && cp.txs.length ? cp.txs[0] : null;
         const txUrl = explorerUrl("tx", firstTx, cluster.id);
-        const slotEl = blockUrl
-          ? `<a href="${escapeHtml(blockUrl)}" target="_blank" rel="noopener noreferrer">Slot ${escapeHtml(formatSlot(cp.slot))}</a>`
-          : `Slot ${escapeHtml(formatSlot(cp.slot))}`;
-        const txEl = txUrl
-          ? `<a href="${escapeHtml(txUrl)}" target="_blank" rel="noopener noreferrer">Explorer tx</a>`
-          : "";
-        return `
-          <li class="ag-cp-row">
-            <div class="ag-cp-top">
-              <strong>${slotEl}</strong>
-              <span class="ag-cp-meta">${escapeHtml(String(cp.signers))} signers · ${escapeHtml(formatPct(cp.signed_stake_pct))} signed · ${escapeHtml(formatPct(cp.locked_stake_pct))} locked</span>
-            </div>
-            <div class="ag-cp-sub">
-              <span>Epoch ${escapeHtml(String(cp.epoch))}</span>
-              ${txEl}
-            </div>
-          </li>
-        `;
+        return '<li class="ag-cp-row"><div class="ag-cp-top"><strong>' + linkOrText(blockUrl, "Slot " + formatSlot(cp.slot)) + '</strong><span class="ag-cp-meta">'
+          + escapeHtml(String(cp.signers)) + " signed · " + escapeHtml(formatPct(cp.signed_stake_pct)) + " of stake · " + escapeHtml(formatPct(cp.locked_stake_pct)) + " locked</span></div>"
+          + '<div class="ag-cp-sub"><span>Epoch ' + escapeHtml(String(cp.epoch)) + "</span>"
+          + (txUrl ? '<a href="' + escapeHtml(txUrl) + '" target="_blank" rel="noopener noreferrer">Transaction on Explorer</a>' : "")
+          + "</div></li>";
       }).join("");
-      mainHtml += `
-        <section class="ag-section">
-          <h3>Recent finalized checkpoints</h3>
-          <ol class="ag-cp-list">${rows}</ol>
-        </section>
-      `;
+      mainHtml += '<section class="ag-section"><h3>Recent finalized checkpoints</h3><ol class="ag-cp-list">' + rows + "</ol></section>";
     }
 
-    // Pending offchain signatures (mostly relevant on devnet/edgenet right now)
     if (apiOk && pending.length > 0) {
-      const items = pending.slice(0, 3).map((p) => `
-        <li class="ag-pending-row">
-          <span>Slot ${escapeHtml(formatSlot(p.slot))}</span>
-          <span>${escapeHtml(String(p.signers))} ${p.signers === 1 ? "signer" : "signers"} · ${escapeHtml(formatPct(p.signed_stake_pct))} (${escapeHtml(p.state || "pending")})</span>
-        </li>
-      `).join("");
-      mainHtml += `
-        <section class="ag-section">
-          <h3>Offchain signatures collecting (not final)</h3>
-          <ol class="ag-pending-list">${items}</ol>
-        </section>
-      `;
+      const items = pending.slice(0, 3).map((p) => '<li class="ag-pending-row"><span>Slot ' + escapeHtml(formatSlot(p.slot)) + "</span><span>"
+        + escapeHtml(String(p.signers)) + " " + (p.signers === 1 ? "signer" : "signers") + " · " + escapeHtml(formatPct(p.signed_stake_pct)) + " of stake</span></li>").join("");
+      mainHtml += '<section class="ag-section"><h3>Signatures still being collected (not final)</h3><ol class="ag-pending-list">' + items + "</ol></section>";
     }
 
-    // Sources & verification strip
-    const apiSourceStatus = apiOk
-      ? `${escapeHtml(cluster.id)}.afterglow.blueshift.gg/api`
-      : "Unavailable";
-    let rpcSourceStatus = "No public browser RPC for this cluster";
+    const apiSourceStatus = apiOk ? escapeHtml(cluster.id) + ".afterglow.blueshift.gg/api" : "Unavailable";
+    let rpcSourceStatus = "No public RPC used for this test network";
     if (cluster.rpcUrl) {
-      if (!rpcOk) {
-        rpcSourceStatus = `${cluster.rpcLabel} unavailable (using index)`;
-      } else if (!snapshot.rpc.initialized) {
-        rpcSourceStatus = `${cluster.rpcLabel}: Latest account not created`;
-      } else if (!snapshot.rpc.hasCheckpoint) {
-        rpcSourceStatus = `${cluster.rpcLabel}: Latest account verified empty`;
-      } else if (snapshot.rpcCrossCheck === "matches") {
-        rpcSourceStatus = `${cluster.rpcLabel}: Latest account matches index`;
-      } else {
-        rpcSourceStatus = `${cluster.rpcLabel}: Latest account at slot ${formatSlot(snapshot.rpc.slot)}`;
-      }
+      if (!rpcOk) rpcSourceStatus = cluster.rpcLabel + " unavailable, showing Blueshift’s index only";
+      else if (!snapshot.rpc.initialized) rpcSourceStatus = cluster.rpcLabel + ": record not created yet";
+      else if (!snapshot.rpc.hasCheckpoint) rpcSourceStatus = cluster.rpcLabel + ": record checked, no checkpoint yet";
+      else if (snapshot.rpcCrossCheck === "matches") rpcSourceStatus = cluster.rpcLabel + ": record matches the index";
+      else rpcSourceStatus = cluster.rpcLabel + ": record at slot " + formatSlot(snapshot.rpc.slot);
     }
     const programUrl = explorerUrl("address", AFTERGLOW_PROGRAM_ID, cluster.id);
     const latestUrl = explorerUrl("address", AFTERGLOW_LATEST_PDA, cluster.id);
     const updatedLabel = formatUpdatedTime(snapshot.fetchedAt);
 
-    mainHtml += `
-      <section class="ag-section ag-sources">
-        <div class="ag-sec-head">
-          <h3>Live sources</h3>
-          <button type="button" class="ag-refresh-btn" data-ag-action="refresh">Refresh</button>
-        </div>
-        <ul class="ag-source-list">
-          <li><i class="ag-dot ${apiOk ? "ag-dot-ok" : "ag-dot-warn"}"></i><span><strong>Blueshift index:</strong> ${apiSourceStatus}</span></li>
-          <li><i class="ag-dot ${rpcOk ? "ag-dot-ok" : "ag-dot-warn"}"></i><span><strong>Onchain check:</strong> ${escapeHtml(rpcSourceStatus)}</span></li>
-          <li><i class="ag-dot ag-dot-dim"></i><span><strong>Program:</strong> ${programUrl ? `<a href="${escapeHtml(programUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(shortKey(AFTERGLOW_PROGRAM_ID, 6, 6))}</a>` : escapeHtml(shortKey(AFTERGLOW_PROGRAM_ID, 6, 6))} · <strong>Latest PDA:</strong> ${latestUrl ? `<a href="${escapeHtml(latestUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(shortKey(AFTERGLOW_LATEST_PDA, 5, 5))}</a>` : escapeHtml(shortKey(AFTERGLOW_LATEST_PDA, 5, 5))}</span></li>
-        </ul>
-        <p class="ag-micro">Updated ${escapeHtml(updatedLabel || "just now")} · refreshes every 20s while open.</p>
-      </section>
-    `;
+    mainHtml += '<section class="ag-section ag-sources"><div class="ag-sec-head"><h3>Where these numbers come from</h3>'
+      + '<button type="button" class="ag-refresh-btn" data-ag-action="refresh">' + (refreshing ? "Refreshing…" : "Refresh") + "</button></div>"
+      + '<ul class="ag-source-list">'
+      + '<li><i class="ag-dot ' + (apiOk ? "ag-dot-ok" : "ag-dot-warn") + '"></i><span><strong>Blueshift’s index:</strong> ' + apiSourceStatus + "</span></li>"
+      + '<li><i class="ag-dot ' + (rpcOk ? "ag-dot-ok" : "ag-dot-warn") + '"></i><span><strong>Direct read from Solana:</strong> ' + escapeHtml(rpcSourceStatus) + "</span></li>"
+      + '<li><i class="ag-dot ag-dot-dim"></i><span><strong>Program:</strong> ' + linkOrText(programUrl, shortKey(AFTERGLOW_PROGRAM_ID, 6, 6), AFTERGLOW_PROGRAM_ID)
+      + " · <strong>Latest record:</strong> " + linkOrText(latestUrl, shortKey(AFTERGLOW_LATEST_PDA, 5, 5), AFTERGLOW_LATEST_PDA) + "</span></li>"
+      + "</ul>"
+      + '<p class="ag-micro">Updated ' + escapeHtml(updatedLabel || "just now") + " · refreshes every 20 seconds while this panel is open.</p></section>";
   }
 
-  // Quantum trail tie-in & honest caveats
   const trailLinks = [
     { id: "0759", label: "SIMD-0759", note: "Typed signers (co-authored by Dean Little)" },
     { id: "0772", label: "SIMD-0772", note: "Post-quantum consensus safety" },
@@ -690,28 +721,33 @@ export function renderAfterglowBody({
   ].filter((item) => availableSimds.has(item.id));
 
   const trailHtml = trailLinks.length
-    ? `
-      <div class="ag-trail-links">
-        <p class="ag-trail-label">On this map’s quantum trail</p>
-        <div class="ag-trail-chips">
-          ${trailLinks.map((item) => `<button type="button" class="ag-chip" data-id="${escapeHtml(item.id)}"><strong>${escapeHtml(item.label)}</strong> <span>${escapeHtml(item.note)}</span></button>`).join("")}
-        </div>
-      </div>
-    `
+    ? '<div class="ag-trail-links"><p class="ag-trail-label">Related proposals on this map’s quantum trail</p><div class="ag-trail-chips">'
+      + trailLinks.map((item) => '<button type="button" class="ag-chip" data-id="' + escapeHtml(item.id) + '"><strong>' + escapeHtml(item.label) + "</strong> <span>" + escapeHtml(item.note) + "</span></button>").join("")
+      + "</div></div>"
     : "";
 
-  const caveatHtml = `
-    <section class="ag-section ag-caveat">
-      <h3>What Afterglow is — and is not</h3>
-      <p>Afterglow is an optional, experimental, unaudited validator sidecar by Blueshift that writes Falcon-512 finality checkpoints onchain. <strong>Alpenglow does not wait for Afterglow</strong>, and Afterglow does not replace Solana’s planned post-quantum protocol upgrade. Both Afterglow and Epoch Stakes currently share a single Ed25519 upgrade authority.</p>
-      ${trailHtml}
-      <p class="ag-ext-links">
-        <a href="https://afterglow.blueshift.gg/status.html" target="_blank" rel="noopener noreferrer">Blueshift status</a>
-        ·
-        <a href="https://github.com/blueshift-gg/afterglow" target="_blank" rel="noopener noreferrer">Source on GitHub</a>
-      </p>
-    </section>
-  `;
+  mainHtml += '<section class="ag-section ag-caveat"><h3>What Afterglow does not do</h3><ul class="ag-caveat-list">'
+    + "<li>Solana’s own finality (Alpenglow) does not wait for Afterglow.</li>"
+    + "<li>It does not replace Solana’s planned post-quantum upgrade.</li>"
+    + "<li>It is optional, experimental and not audited.</li>"
+    + "<li>One ordinary key can still upgrade the Afterglow program and the stake list it relies on.</li>"
+    + "</ul>" + trailHtml
+    + '<div class="ag-actions"><button type="button" class="ag-share-btn" data-ag-action="copy-link">Copy link to this panel</button>'
+    + '<span class="ag-ext-links"><a href="https://afterglow.blueshift.gg/status.html" target="_blank" rel="noopener noreferrer">Blueshift status</a> · <a href="https://github.com/blueshift-gg/afterglow" target="_blank" rel="noopener noreferrer">Source on GitHub</a></span></div>'
+    + "</section>";
 
-  return `${testBanner}${mainHtml}${caveatHtml}`;
+  if (testBanner) {
+    const introEnd = mainHtml.indexOf("</div>") + 6;
+    mainHtml = mainHtml.slice(0, introEnd) + "\n" + testBanner + mainHtml.slice(introEnd);
+  }
+  return mainHtml;
+}
+
+/** Builds the shareable address for the panel, keeping any other query settings except a star link. */
+export function afterglowShareUrl(href) {
+  const url = new URL(href);
+  url.searchParams.set("panel", "afterglow");
+  url.searchParams.delete("simd");
+  url.hash = "";
+  return url.toString();
 }

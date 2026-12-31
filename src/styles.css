@@ -1500,3 +1500,106 @@ body.list-mode #sky { visibility: hidden; }
     grid-template-columns: 1fr;
   }
 }
+
+/* Afterglow round 2: plain-English intro, registrations, stale notice, share link. */
+.ag-intro {
+  padding: 0 0 2px;
+}
+.ag-lede {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.45;
+  color: var(--paper);
+}
+.ag-lede strong { color: #f6ead4; font-weight: 600; }
+.ag-intro-meta {
+  margin: 6px 0 0;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ag-flags { color: var(--brass); }
+.ag-lead { margin-top: 5px; color: #cfc3b2; }
+.ag-note {
+  padding: 6px 9px;
+  border-left: 2px solid var(--brass);
+  background: #1c1712;
+  color: var(--paper);
+}
+.ag-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  padding: 8px 10px;
+  border: 1px solid #6b4338;
+  background: #1c1310;
+}
+.ag-stale p { margin: 0; font-size: 13px; color: var(--paper); }
+.ag-stale .ag-retry-btn { margin-top: 0; }
+.ag-explain { margin-top: 9px; }
+.ag-explain summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  color: #f0d7a8;
+  width: fit-content;
+}
+.ag-explain summary:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+.ag-explain p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.42; color: var(--muted); }
+.ag-panel .ag-reg-list {
+  list-style: none;
+  margin: 7px 0 0;
+  padding: 0;
+}
+.ag-panel .ag-reg-row {
+  padding: 7px 0;
+  border-bottom: 1px solid #241e18;
+}
+.ag-panel .ag-reg-row:last-child { border-bottom: 0; }
+.ag-reg-top, .ag-reg-sub {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 10px;
+  font-variant-numeric: tabular-nums;
+}
+.ag-reg-top strong { font-weight: 600; }
+.ag-reg-stake { font-size: 13px; color: var(--paper); }
+.ag-reg-sub { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+.ag-pill-warn { border-color: #8a5646; color: #f0c2b2; }
+.ag-caveat-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.42;
+  color: var(--muted);
+}
+.ag-caveat-list li { margin: 2px 0; }
+.ag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 11px;
+}
+.ag-share-btn {
+  padding: 6px 10px;
+  font-size: 12.5px;
+  background: #1f1a14;
+  border-color: var(--brass);
+  color: var(--paper);
+}
+.ag-actions .ag-ext-links { margin-top: 0; font-size: 12.5px; }
+
+/* On phones and short screens the Afterglow panel uses the space under the header,
+   so the plain-English explanation is visible without a large empty gap above it. */
+@media (max-width: 820px), (max-height: 600px) {
+  #afterglow.ag-panel {
+    top: calc(var(--head, 120px) + 8px);
+    bottom: 0;
+    max-height: none;
+  }
+}

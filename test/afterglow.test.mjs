@@ -11,6 +11,7 @@ import {
   fetchClusterSnapshot,
   parseLatestAccount,
   renderAfterglowBody,
+  afterglowShareUrl,
 } from "../src/afterglow.js";
 
 // Base58 decoder for building realistic binary fixtures in tests.
@@ -221,8 +222,8 @@ test("renderAfterglowBody renders honest empty mainnet, populated fixture, test 
     },
   });
   assert.match(emptyHtml, /Deployed on mainnet. No finalized checkpoints yet./);
-  assert.match(emptyHtml, new RegExp('0 <span class="ag-dim">/ 639</span>'));
-  assert.match(emptyHtml, /Alpenglow does not wait for Afterglow/);
+  assert.match(emptyHtml, new RegExp('0 <span class="ag-dim">of 639</span>'));
+  assert.match(emptyHtml, /Alpenglow\) does not wait for Afterglow/);
   assert.match(emptyHtml, /SIMD-0759/);
 
   // Populated fixture state
@@ -265,7 +266,7 @@ test("renderAfterglowBody renders honest empty mainnet, populated fixture, test 
   assert.match(liveHtml, /488,500,032/);
   assert.match(liveHtml, /61.42%/);
   assert.match(liveHtml, /48.2%/);
-  assert.match(liveHtml, /Matches onchain Latest account/);
+  assert.match(liveHtml, /Matches the record on Solana/);
   assert.match(liveHtml, new RegExp("explorer\\.solana\\.com/tx/5abc1234567890"));
   assert.match(liveHtml, /Recent finalized checkpoints/);
 
@@ -284,4 +285,139 @@ test("renderAfterglowBody renders honest empty mainnet, populated fixture, test 
   assert.equal(explorerUrl("address", AFTERGLOW_LATEST_PDA, "mainnet"), `https://explorer.solana.com/address/${AFTERGLOW_LATEST_PDA}`);
   assert.equal(explorerUrl("block", 539135872, "devnet"), "https://explorer.solana.com/block/539135872?cluster=devnet");
   assert.equal(explorerUrl("block", 3608128, "edgenet"), null);
+});
+
+test("round 2: plain-English intro comes before the numbers", () => {
+  const html = renderAfterglowBody({ clusterId: "mainnet", loading: true });
+  const intro = html.indexOf("optional add-on from Blueshift");
+  const loading = html.indexOf("Checking Mainnet");
+  assert.ok(intro >= 0 && loading > intro);
+  assert.match(html, /Optional · Experimental · Unaudited/);
+});
+
+test("round 2: registered validators are listed earliest first with real registration time", () => {
+  const html = renderAfterglowBody({
+    clusterId: "devnet",
+    snapshot: {
+      ok: true,
+      fetchedAt: 1798730010000,
+      rpcCrossCheck: "empty",
+      slotTimes: { 538922810: { time: 1798700000, slot: 538922810, exact: true } },
+      api: {
+        ok: true,
+        summary: { epoch: 900, registered_validators: 2, locked_validators: 0, total_validators: 100, registered_stake_pct: 1.2, locked_stake_pct: 0 },
+        checkpoints: [],
+        pending: [],
+        validators: [
+          { vote: "LaterVote111111111111111111111111111111111", registered_slot: 538999999, stake_pct: 0.9, locked: true, last_signed_slot: 0 },
+          { vote: "shfttEZqZQTYtvAPkScZVh98BSVZYpUvpBQM5ks3LGq", registered_slot: 538922810, stake_pct: 0.289, locked: false, last_signed_slot: 0 },
+        ],
+      },
+      rpc: { ok: true, initialized: true, hasCheckpoint: false },
+    },
+  });
+  assert.ok(html.indexOf("shftt") < html.indexOf("Later"));
+  assert.match(html, /538,922,810/);
+  assert.match(html, /Key not locked/);
+  assert.match(html, /Locked key/);
+  assert.match(html, /cluster=devnet/);
+  assert.match(html, /UTC/);
+});
+
+test("round 2: empty mainnet says nobody has registered, and a missing list is not shown as none", () => {
+  const base = {
+    ok: true,
+    fetchedAt: 1,
+    rpcCrossCheck: "empty",
+    api: { ok: true, summary: { epoch: 1130, registered_validators: 0, locked_validators: 0, total_validators: 639, registered_stake_pct: 0, locked_stake_pct: 0 }, checkpoints: [], pending: [], validators: [] },
+    rpc: { ok: true, initialized: true, hasCheckpoint: false },
+  };
+  const empty = renderAfterglowBody({ clusterId: "mainnet", snapshot: base });
+  assert.match(empty, /None of the 639 validators on Mainnet have registered/);
+  const missing = renderAfterglowBody({ clusterId: "mainnet", snapshot: { ...base, api: { ...base.api, validators: null } } });
+  assert.match(missing, /list of registered validators is unavailable/);
+  assert.doesNotMatch(missing, /None of the 639/);
+});
+
+test("round 2: epoch rollover is called out when the index lags the chain", () => {
+  const html = renderAfterglowBody({
+    clusterId: "mainnet",
+    snapshot: {
+      ok: true,
+      fetchedAt: 1,
+      chainEpoch: 1131,
+      rpcCrossCheck: "empty",
+      api: { ok: true, summary: { epoch: 1130, registered_validators: 0, locked_validators: 0, total_validators: 639, registered_stake_pct: 0, locked_stake_pct: 0 }, checkpoints: [], pending: [], validators: [] },
+      rpc: { ok: true, initialized: true, hasCheckpoint: false },
+    },
+  });
+  assert.match(html, /Solana is now in epoch 1131/);
+  assert.match(html, /still reports epoch 1130/);
+});
+
+test("round 2: a failed refresh keeps the last good data and says so", () => {
+  const snapshot = {
+    ok: true,
+    fetchedAt: 1798727000000,
+    rpcCrossCheck: "empty",
+    api: { ok: true, summary: { epoch: 1130, registered_validators: 0, locked_validators: 0, total_validators: 639, registered_stake_pct: 0, locked_stake_pct: 0 }, checkpoints: [], pending: [], validators: [] },
+    rpc: { ok: true, initialized: true, hasCheckpoint: false },
+  };
+  const html = renderAfterglowBody({ clusterId: "mainnet", snapshot, error: true, lastGoodAt: 1798727000000 });
+  assert.match(html, /Couldn’t refresh/);
+  assert.match(html, /Validators joined/);
+  assert.doesNotMatch(html, /Data unavailable/);
+});
+
+test("round 2: share link points at the panel and drops a star link", () => {
+  assert.equal(
+    afterglowShareUrl("https://beautyofhelin.github.io/solana-quantum-map/?simd=0772&focus=quantum#x"),
+    "https://beautyofhelin.github.io/solana-quantum-map/?focus=quantum&panel=afterglow",
+  );
+});
+
+test("round 2: a slow request times out, and publicnode 429 falls back to the index", async () => {
+  const hang = (url, init) => new Promise((_, reject) => {
+    init.signal.addEventListener("abort", () => {
+      const err = new Error("aborted");
+      err.name = "AbortError";
+      reject(err);
+    });
+  });
+  const started = Date.now();
+  const timed = await fetchClusterSnapshot("mainnet", hang);
+  assert.equal(timed.ok, false);
+  assert.ok(Date.now() - started < 12_000);
+
+  const summary = { epoch: 1130, registered_validators: 0, locked_validators: 0, total_validators: 639, registered_stake_pct: 0, locked_stake_pct: 0 };
+  const limited = async (url) => {
+    const u = String(url);
+    if (u.includes("publicnode")) return { ok: false, status: 429, json: async () => ({}) };
+    if (u.includes("/v1/summary")) return { ok: true, json: async () => summary };
+    if (u.includes("/v1/checkpoints") || u.includes("/v1/pending") || u.includes("/v1/validators")) return { ok: true, json: async () => [] };
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const snap = await fetchClusterSnapshot("mainnet", limited);
+  assert.equal(snap.ok, true);
+  assert.equal(snap.rpc.ok, false);
+  assert.equal(snap.api.summary.total_validators, 639);
+  assert.equal(snap.chainEpoch, null);
+});
+
+test("round 2: validators endpoint failure does not drop the summary", async () => {
+  const summary = { epoch: 1130, registered_validators: 0, locked_validators: 0, total_validators: 639, registered_stake_pct: 0, locked_stake_pct: 0 };
+  const partial = async (url, init) => {
+    const u = String(url);
+    if (u.includes("/v1/summary")) return { ok: true, json: async () => summary };
+    if (u.includes("/v1/validators")) return { ok: false, status: 500, json: async () => ({}) };
+    if (u.includes("/v1/checkpoints") || u.includes("/v1/pending")) return { ok: true, json: async () => [] };
+    const body = JSON.parse(init.body);
+    if (body.method === "getAccountInfo") return { ok: true, json: async () => ({ result: { context: { slot: 1 }, value: null } }) };
+    if (body.method === "getEpochInfo") return { ok: true, json: async () => ({ result: { epoch: 1130 } }) };
+    return { ok: false, status: 404, json: async () => ({}) };
+  };
+  const snap = await fetchClusterSnapshot("mainnet", partial);
+  assert.equal(snap.ok, true);
+  assert.equal(snap.api.validators, null);
+  assert.equal(snap.chainEpoch, 1130);
 });

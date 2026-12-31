@@ -4,7 +4,7 @@ import { nowMs, setClock } from "./clock.js";
 import { loadLiveData } from "./live-data.js";
 import { escapeHtml, safeGithubUrl } from "./safe-html.js";
 import { isShortcut, searchNote, starHistory, statusCounts, statusKey } from "./view-helpers.js";
-import { REFRESH_INTERVAL_MS, fetchClusterSnapshot, renderAfterglowBody } from "./afterglow.js";
+import { REFRESH_INTERVAL_MS, afterglowShareUrl, fetchClusterSnapshot, renderAfterglowBody } from "./afterglow.js";
 
 const STATUS_SWATCH = {
   Idea: "#8d6a38",
@@ -39,6 +39,7 @@ const state = {
     seq: 0,
     fixture: null,
     cache: {},
+    inflight: {},
   },
 };
 
@@ -52,6 +53,20 @@ function setParam(id) {
   const url = new URL(location.href);
   if (id) url.searchParams.set("simd", id);
   else url.searchParams.delete("simd");
+  history.replaceState(null, "", url);
+}
+
+/** Keeps ?panel=afterglow in the address while the panel is open, so the address can be shared. */
+function syncAfterglowParam(on) {
+  const url = new URL(location.href);
+  if (on) {
+    url.searchParams.set("panel", "afterglow");
+    url.searchParams.delete("simd");
+  } else if (url.searchParams.get("panel") === "afterglow") {
+    url.searchParams.delete("panel");
+  } else {
+    return;
+  }
   history.replaceState(null, "", url);
 }
 
@@ -1158,6 +1173,10 @@ function bindUi() {
       refreshAfterglow();
       return;
     }
+    if (actionBtn?.dataset.agAction === "copy-link") {
+      copyAfterglowLink(actionBtn);
+      return;
+    }
     const simdBtn = event.target.closest("button[data-id]");
     if (simdBtn) openCard(simdBtn.dataset.id);
   });
@@ -1341,37 +1360,40 @@ function renderAfterglowPanel() {
     loading: entry.loading,
     lastGoodAt: entry.lastGoodAt,
     error: entry.error,
+    refreshing: entry.loading,
     availableSimds,
   });
 }
 
-async function refreshAfterglow() {
+function refreshAfterglow() {
   if (state.afterglow.fixture) {
     renderAfterglowPanel();
-    return;
+    return Promise.resolve();
   }
   const clusterId = activeAfterglowCluster();
+  // One request per network at a time: rapid open/close or tab switches reuse the request in flight.
+  if (state.afterglow.inflight[clusterId]) return state.afterglow.inflight[clusterId];
   const entry = state.afterglow.cache[clusterId] || { snapshot: null, loading: false, lastGoodAt: null, error: false };
   state.afterglow.cache[clusterId] = entry;
   entry.loading = true;
-  if (!entry.snapshot) renderAfterglowPanel();
+  if (state.afterglow.open && activeAfterglowCluster() === clusterId) renderAfterglowPanel();
 
-  const seq = ++state.afterglow.seq;
-  const result = await fetchClusterSnapshot(clusterId);
-  if (seq !== state.afterglow.seq && activeAfterglowCluster() !== clusterId) {
-    // Still cache the result for that cluster, just don't clobber another tab's render.
-  }
-  entry.loading = false;
-  if (result.ok) {
-    entry.snapshot = result;
-    entry.lastGoodAt = result.fetchedAt;
-    entry.error = false;
-  } else {
-    entry.error = true;
-  }
-  if (state.afterglow.open && activeAfterglowCluster() === clusterId) {
-    renderAfterglowPanel();
-  }
+  const task = fetchClusterSnapshot(clusterId)
+    .catch(() => ({ ok: false }))
+    .then((result) => {
+      entry.loading = false;
+      if (result.ok) {
+        entry.snapshot = result;
+        entry.lastGoodAt = result.fetchedAt;
+        entry.error = false;
+      } else {
+        entry.error = true;
+      }
+      delete state.afterglow.inflight[clusterId];
+      if (state.afterglow.open && activeAfterglowCluster() === clusterId) renderAfterglowPanel();
+    });
+  state.afterglow.inflight[clusterId] = task;
+  return task;
 }
 
 function setAfterglow(on) {
@@ -1384,6 +1406,7 @@ function setAfterglow(on) {
     setTrail(false);
     if (state.list) setList(false);
     if (state.selected) closeCard();
+    syncAfterglowParam(true);
     syncAfterglowTabs();
     renderAfterglowPanel();
     if (!wasOpen) {
@@ -1392,7 +1415,33 @@ function setAfterglow(on) {
     }
   } else {
     stopAfterglowTimer();
+    syncAfterglowParam(false);
   }
+}
+
+async function copyAfterglowLink(button) {
+  const link = afterglowShareUrl(location.href);
+  let copied = false;
+  try {
+    await navigator.clipboard.writeText(link);
+    copied = true;
+  } catch {
+    try {
+      const tmp = document.createElement("textarea");
+      tmp.value = link;
+      tmp.setAttribute("readonly", "");
+      tmp.style.position = "fixed";
+      tmp.style.opacity = "0";
+      document.body.appendChild(tmp);
+      tmp.select();
+      copied = document.execCommand("copy");
+      tmp.remove();
+    } catch {
+      copied = false;
+    }
+  }
+  button.textContent = copied ? "Link copied" : "Copy it from the address bar";
+  setTimeout(() => { if (button.isConnected) button.textContent = "Copy link to this panel"; }, 1800);
 }
 
 function setChangeWindow(days) {
@@ -1507,6 +1556,11 @@ async function main() {
     window.__sqmFilmReady = true;
   }
   if (params().get("focus") === "quantum") showConstellation();
+  if (params().get("panel") === "afterglow" && !startId) {
+    skipOpening();
+    setAfterglow(true);
+    $("afterglow-close")?.focus({ preventScroll: true });
+  }
   if (params().get("storm") === "1") runStorm();
 
   setInterval(tickPlay, 50);

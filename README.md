@@ -30,6 +30,29 @@ Nearby proposals that mention lattices, cryptography, or larger transactions wer
 
 The legend shows how many proposals sit under each status. Each star card also lists that proposal’s recorded history from the same data: when it was added, each status change, and a link to the commit or pull request.
 
+## Afterglow panel
+
+**Afterglow** is an optional add-on published by Blueshift. Validators that join it add a quantum-safe (Falcon-512) signature to regular checkpoints of Solana’s history. The **Afterglow** button, next to Quantum trail, opens a panel that shows the current state of that system. The panel can be linked directly with [?panel=afterglow](https://beautyofhelin.github.io/solana-quantum-map/?panel=afterglow), and the **Copy link to this panel** button copies that address.
+
+What it shows:
+
+- One plain sentence on what Afterglow is, and that it is optional, experimental and unaudited.
+- Whether any checkpoint has been finalized on the selected network. When one has, it shows the slot, the block time, how many validators signed, the share of stake that signed, and the locked share separately.
+- Progress toward the 60% stake needed for a checkpoint: how many validators have registered a key, their share of stake, and the locked share.
+- The registered validators, earliest first, with the registration slot and its block time when the public RPC can still provide it.
+- Signatures that are still being collected and are not final.
+- A separate **Test networks** tab for devnet, testnet and edgenet. Test activity is never mixed into the mainnet view.
+
+Data sources: Blueshift’s public read-only index (mainnet.afterglow.blueshift.gg/api and the matching test-network hosts) for registrations, stake shares, checkpoints and pending signatures, plus a direct read of Afterglow’s onchain “Latest” account through the public Publicnode RPC on mainnet (the public Solana RPC on devnet and testnet). The page also reads the finalized epoch from that RPC to notice when the index is still reporting the previous epoch. No key or wallet is used.
+
+Limits:
+
+- The page compares the index with the onchain record, but it does not re-check the Falcon-512 signatures itself.
+- Blueshift’s index is a third-party service. If it and the RPC both fail, the panel says “Data unavailable” and gives the last successful update time instead of showing zeros. If a refresh fails after data has loaded, the last good data stays visible with a note.
+- The panel refreshes every 20 seconds only while it is open and the browser tab is visible.
+- Edgenet has no public RPC that this page reads, so its view relies on Blueshift’s index.
+- Afterglow is separate from Solana’s consensus: Alpenglow does not wait for it, and it does not replace Solana’s planned post-quantum upgrade.
+
 ## Visual language
 
 - Distance from the center is time. Older proposals sit nearer the core; newer ones sit farther out.
@@ -53,7 +76,8 @@ Sound is off until you turn it on. Each proposal has a pentatonic note derived f
 - Play or scrub the time machine to replay proposals by creation date.
 - `q` focuses the quantum constellation. `c` opens recent changes. `t` opens the quantum trail. `h` hides the interface. `l` opens the list. `Esc` closes a card, a panel, or the storm. Space plays or pauses the time machine.
 - If WebGL is unavailable, the list view still works.
-- Each star has a link, for example `?simd=0772`.
+- Each star has a link, for example `?simd=0772`. The Afterglow panel has a link too: `?panel=afterglow`.
+- `a` opens or closes the Afterglow panel.
 
 ## Data
 
