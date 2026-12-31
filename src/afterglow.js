@@ -395,17 +395,74 @@ async function fetchSlotTime(cluster, slot, fetchImpl) {
   }
 }
 
+
+function parseLatestPayload(payload, cluster) {
+  if (payload?.error) {
+    return { ok: false, error: payload.error.message || "RPC error" };
+  }
+  const account = payload?.result?.value;
+  if (!account) {
+    return { ok: true, initialized: false, hasCheckpoint: false, contextSlot: payload?.result?.context?.slot ?? null };
+  }
+  const parsed = parseLatestAccount(account.owner, account.data?.[0], cluster.genesisHash);
+  if (!parsed.ok) return parsed;
+  return { ...parsed, contextSlot: payload?.result?.context?.slot ?? null };
+}
+
+/** One HTTP request for the Latest account and the finalized epoch, so public RPCs see fewer calls. */
+async function fetchRpcLatestAndEpoch(cluster, fetchImpl) {
+  if (!cluster.rpcUrl) {
+    return [{ ok: false, skipped: true, error: "No public browser RPC for this cluster" }, null];
+  }
+  try {
+    const payload = await fetchJsonWithTimeout(
+      cluster.rpcUrl,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify([
+          { jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [AFTERGLOW_LATEST_PDA, { encoding: "base64", commitment: "finalized" }] },
+          { jsonrpc: "2.0", id: 2, method: "getEpochInfo", params: [{ commitment: "finalized" }] },
+        ]),
+      },
+      fetchImpl,
+    );
+    if (!Array.isArray(payload)) {
+      const [rpc, chainEpoch] = await Promise.all([fetchRpcLatest(cluster, fetchImpl), fetchRpcEpoch(cluster, fetchImpl)]);
+      return [rpc, chainEpoch];
+    }
+    const latest = payload.find((item) => item && item.id === 1) || null;
+    const epochItem = payload.find((item) => item && item.id === 2) || null;
+    const rpc = latest ? parseLatestPayload(latest, cluster) : { ok: false, error: "Missing account result" };
+    const chainEpoch = isCount(epochItem?.result?.epoch) ? epochItem.result.epoch : null;
+    return [rpc, chainEpoch];
+  } catch (err) {
+    // A mock or an RPC that rejects batch requests still gets the two single calls.
+    // A rate limit or timeout is not retried, so a limited RPC is not asked again.
+    const message = err?.message || "";
+    if (err?.name !== "AbortError" && !/HTTP 429|HTTP 5\d\d/.test(message)) {
+      try {
+        const [rpc, chainEpoch] = await Promise.all([fetchRpcLatest(cluster, fetchImpl), fetchRpcEpoch(cluster, fetchImpl)]);
+        return [rpc, chainEpoch];
+      } catch {
+        // fall through
+      }
+    }
+    return [{ ok: false, error: message || "RPC request failed" }, null];
+  }
+}
+
 /**
  * Fetches live Afterglow state for a cluster from Blueshift's read-only API
  * and (where available) directly from the Latest PDA over public RPC.
  */
 export async function fetchClusterSnapshot(clusterId = "mainnet", fetchImpl = fetch) {
   const cluster = CLUSTERS[clusterId] || CLUSTERS.mainnet;
-  const [api, rpc, chainEpoch] = await Promise.all([
+  const [api, rpcPair] = await Promise.all([
     fetchBlueshiftIndex(cluster, fetchImpl),
-    fetchRpcLatest(cluster, fetchImpl),
-    fetchRpcEpoch(cluster, fetchImpl),
+    fetchRpcLatestAndEpoch(cluster, fetchImpl),
   ]);
+  const [rpc, chainEpoch] = rpcPair;
 
   if (!api.ok && !rpc.ok) {
     return {
