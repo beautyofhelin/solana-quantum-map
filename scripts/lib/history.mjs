@@ -3,6 +3,8 @@
  * Earlier entries are kept. A refresh may add events. It must not drop them.
  */
 
+import { normalizeSimdId, parseFrontMatter } from "./parse.mjs";
+
 const KINDS = new Set(["proposal-added", "status-changed", "merged", "pull-request-opened"]);
 
 export function eventId(event) {
@@ -68,6 +70,35 @@ export function proposalIdFromPath(file) {
   return match ? match[1] : name.replace(/\.md$/, "");
 }
 
+export function proposalIdFromDocument(raw, file) {
+  const name = String(file || "").split("/").pop() || "";
+  const { data } = parseFrontMatter(raw);
+  return normalizeSimdId(data.simd, name) || proposalIdFromPath(file);
+}
+
+export function collectCorrections(corrections, legacy, corrected) {
+  legacy.forEach((event, index) => {
+    const next = corrected[index];
+    if (next && event.id !== next.id) corrections.set(event.id, { proposalId: next.proposalId, title: next.title });
+  });
+}
+
+/** Replace saved events whose IDs were taken from filenames, without adding duplicates. */
+export function remapHistory(previous, corrections) {
+  if (!previous || !corrections?.size) return previous;
+  const seen = new Set();
+  const events = [];
+  for (const event of previous.events || []) {
+    const corrected = corrections.get(event.id);
+    const next = corrected ? { ...event, proposalId: corrected.proposalId, title: corrected.title } : event;
+    if (corrected) next.id = eventId(next);
+    if (seen.has(next.id)) continue;
+    seen.add(next.id);
+    events.push(next);
+  }
+  return { ...previous, events };
+}
+
 export function eventsFromCommit(commit) {
   const events = [];
   const pr = pullRequestFromSubject(commit.subject);
@@ -75,7 +106,7 @@ export function eventsFromCommit(commit) {
   const prUrl = pr ? `https://github.com/solana-foundation/solana-improvement-documents/pull/${pr}` : null;
   for (const change of commit.changes || []) {
     if (!change.file?.startsWith("proposals/") || !change.file.endsWith(".md")) continue;
-    const proposalId = proposalIdFromPath(change.file);
+    const proposalId = change.proposalId || proposalIdFromPath(change.file);
     if (change.status === "A") {
       const added = {
         kind: "proposal-added",
@@ -129,15 +160,15 @@ export function eventsFromCommit(commit) {
   return events;
 }
 
-export function eventsFromOpenPull(pull, file) {
-  const proposalId = proposalIdFromPath(file);
+export function eventsFromOpenPull(pull, file, canonicalId = null) {
+  const proposalId = canonicalId || proposalIdFromPath(file);
   const event = {
     kind: "pull-request-opened",
     proposalId,
     date: String(pull.created_at || "").slice(0, 10),
     commit: null,
     pullRequest: pull.number,
-    title: `SIMD-${proposalId} is an open pull request`,
+    title: proposalId === `pr-${pull.number}` ? `Pull request #${pull.number} opened` : `SIMD-${proposalId} is an open pull request`,
     detail: `Pull request #${pull.number} adds this proposal file and has not been merged.`,
     url: pull.html_url,
     commitUrl: null,

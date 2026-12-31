@@ -21,9 +21,12 @@ import { fallbackCopy, findQuantumCandidates, snapshotsEqual, validateSnapshot }
 import { linksForDocument } from "./lib/relations.mjs";
 import { trailFromDocument } from "./lib/trail.mjs";
 import {
+  collectCorrections,
   eventsFromCommit,
   eventsFromOpenPull,
   mergeHistory,
+  proposalIdFromDocument,
+  remapHistory,
   statusFromMarkdown,
   validateHistory,
 } from "./lib/history.mjs";
@@ -277,6 +280,7 @@ function scanSourceHistory(work) {
   const log = git(repoDir, ["log", "--reverse", "--format=%H%x09%cI%x09%s", "--", "proposals"]).trim();
   if (!log) throw new Error("Source git history contained no proposal commits.");
   const events = [];
+  const corrections = new Map();
   for (const line of log.split("\n")) {
     const [sha, when, ...subjectParts] = line.split("\t");
     const subject = subjectParts.join("\t");
@@ -293,6 +297,15 @@ function scanSourceHistory(work) {
       const [status, file] = row.split("\t");
       if (!file) continue;
       const change = { status: status[0], file };
+      if ((change.status === "A" || change.status === "M") && file.startsWith("proposals/") && file.endsWith(".md")) {
+        let document;
+        try {
+          document = git(repoDir, ["show", sha + ":" + file]);
+        } catch {
+          throw new Error("Could not read " + file + " in commit " + sha + ".");
+        }
+        change.proposalId = proposalIdFromDocument(document, file);
+      }
       if (change.status === "M") {
         try {
           change.afterStatus = statusFromMarkdown(git(repoDir, ["show", `${sha}:${file}`]));
@@ -304,9 +317,12 @@ function scanSourceHistory(work) {
       }
       changes.push(change);
     }
-    events.push(...eventsFromCommit({ sha, date, subject, changes }));
+    const corrected = eventsFromCommit({ sha, date, subject, changes });
+    const legacy = eventsFromCommit({ sha, date, subject, changes: changes.map((change) => ({ ...change, proposalId: null })) });
+    collectCorrections(corrections, legacy, corrected);
+    events.push(...corrected);
   }
-  return events;
+  return { events, corrections };
 }
 
 function writeAtomic(path, contents) {
@@ -367,17 +383,20 @@ async function main() {
     if (previousHistory && validateHistory(previousHistory).length) {
       throw new Error("The committed change history is malformed. Last good files were kept.");
     }
-    const scanned = scanSourceHistory(work);
+    const { events: scanned, corrections } = scanSourceHistory(work);
     const openEvents = [];
     for (const proposal of openRecords) {
       if (!proposal.pullRequest) continue;
-      openEvents.push(...eventsFromOpenPull({
+      const pull = {
         number: proposal.pullRequest.number,
         created_at: proposal.pullRequest.opened,
         html_url: proposal.pullRequest.url,
-      }, proposal.file));
+      };
+      const corrected = eventsFromOpenPull(pull, proposal.file, proposal.id);
+      collectCorrections(corrections, eventsFromOpenPull(pull, proposal.file), corrected);
+      openEvents.push(...corrected);
     }
-    const history = mergeHistory(previousHistory, {
+    const history = mergeHistory(remapHistory(previousHistory, corrections), {
       generatedAt: new Date().toISOString(),
       source: SOURCE,
       events: [...scanned, ...openEvents],
@@ -389,8 +408,8 @@ async function main() {
     }
     const historyUnchanged = previousHistory && JSON.stringify(previousHistory.events) === JSON.stringify(history.events);
     if (historyUnchanged) history.generatedAt = previousHistory.generatedAt;
-    const feedJson = buildJsonFeed(history, site.siteUrl);
-    const feedAtom = buildAtomFeed(history, site.siteUrl);
+    const feedJson = buildJsonFeed(history, site.siteUrl, proposals);
+    const feedAtom = buildAtomFeed(history, site.siteUrl, proposals);
     const snapshot = {
       generatedAt: new Date().toISOString(),
       source: {
@@ -443,13 +462,18 @@ async function main() {
       renameSync(manifestTmp, MANIFEST);
     }
     if (!historyUnchanged) {
-      writeAtomic(HISTORY, `${JSON.stringify(history, null, 2)}\n`);
-      writeAtomic(FEED_JSON, `${JSON.stringify(feedJson, null, 2)}\n`);
-      writeAtomic(FEED_ATOM, feedAtom);
-    } else if (!readJson(FEED_JSON) || !readFileSync(FEED_ATOM, "utf8").includes("<feed")) {
-      writeAtomic(FEED_JSON, `${JSON.stringify(feedJson, null, 2)}\n`);
-      writeAtomic(FEED_ATOM, feedAtom);
+      writeAtomic(HISTORY, JSON.stringify(history, null, 2) + "\n");
     }
+    const feedJsonText = JSON.stringify(feedJson, null, 2) + "\n";
+    const readText = (path) => {
+      try {
+        return readFileSync(path, "utf8");
+      } catch {
+        return null;
+      }
+    };
+    if (readText(FEED_JSON) !== feedJsonText) writeAtomic(FEED_JSON, feedJsonText);
+    if (readText(FEED_ATOM) !== feedAtom) writeAtomic(FEED_ATOM, feedAtom);
 
     const lines = [
       "## Proposal snapshot refresh",

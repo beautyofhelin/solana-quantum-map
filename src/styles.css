@@ -172,7 +172,8 @@ button:focus-visible, input:focus-visible, a:focus-visible {
 .range button[aria-pressed="true"] { border-color: var(--brass); color: var(--brass); }
 .link-kind { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
 .trail-card { border-bottom: 1px solid #2a241e; padding: 8px 0 14px; }
-.trail-card h3 { margin: 0 0 6px; }
+.trail-card h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 6px; overflow-wrap: anywhere; }
+.trail-card .trail-title { font-size: 18px; font-weight: 500; line-height: 1.2; }
 .trail-card button { background: transparent; border: 0; padding: 0; color: var(--brass); font-family: "Fraunces", serif; font-size: 22px; }
 
 .hook-line {
@@ -630,7 +631,7 @@ body.film .storm-label span { font-size: clamp(18px, 1.8vw, 24px); color: #f3e6d
 body.clean:has(#exit-btn:not([hidden])), body.clean:has(#exit-btn:not([hidden])) * { cursor: auto; }
 body.clean .exit-btn { cursor: pointer; }
 
-/* Chrome drew a flat rectangle in the page background colour over the galaxy while the intro card was
+/* Chrome drew a flat rectangle in the page background color over the galaxy while the intro card was
    showing, in the spot mirroring the card across the middle of the screen. Giving the card its own layer
    stops that. At 0.999 opacity the card looks exactly as before. */
 .opening { background: var(--panel); opacity: 0.999; }
@@ -992,3 +993,13 @@ body.list-mode #sky { visibility: hidden; }
   .opening h2 { margin: 0; font-size: 20px; white-space: nowrap; }
   .opening button { padding: 5px 12px; }
 }
+
+/* Desktop panels end just above the playback bar, whatever the footer's height. */
+@media (min-width: 821px) and (min-height: 481px), (min-width: 821px) and (max-height: 480px) and (orientation: portrait) {
+  .card, .panel, .list { bottom: calc(var(--time-top, 120px) + 8px); }
+}
+
+/* Keep each panel's Close button beside its heading. */
+.panel .list-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.panel .list-head h2 { margin: 0; }
+.panel .list-head button { flex: none; }

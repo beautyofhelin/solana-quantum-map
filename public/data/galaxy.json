@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-30T14:20:40.529Z",
+  "generatedAt": "2026-12-31T12:49:12.727Z",
   "source": {
     "repository": "https://github.com/solana-foundation/solana-improvement-documents",
     "branch": "main",
@@ -876,7 +876,9 @@
       "file": "proposals/0118-partitioned-epoch-reward-distribution.md",
       "title": "Partitioned Epoch Rewards Distribution",
       "authors": [
-        "Haoran Yi (Anza), Justin Starry (Anza), Tyera Eulberg (Anza)"
+        "Haoran Yi (Anza)",
+        "Justin Starry (Anza)",
+        "Tyera Eulberg (Anza)"
       ],
       "status": "Activated",
       "statusMeaning": "The document status says the change was implemented, tested, and activated on mainnet-beta.",
@@ -6095,7 +6097,8 @@
       "file": "proposals/0529-big-integer-modexp-syscall.md",
       "title": "Big Integer ModExp Syscall",
       "authors": [
-        "SK, ZZ"
+        "SK",
+        "ZZ"
       ],
       "status": "Idea",
       "statusMeaning": "An early proposal. The SIMD process describes Idea as the stage before a formal draft.",
@@ -6273,7 +6276,8 @@
       "file": "proposals/0565-secp256r1-syscalls.md",
       "title": "secp256r1 (NIST P-256) Curve Syscalls",
       "authors": [
-        "SK, ZZ"
+        "SK",
+        "ZZ"
       ],
       "status": "Draft",
       "statusMeaning": "A written proposal that is still being drafted. It is not accepted.",
@@ -6931,7 +6935,8 @@
       "file": "proposals/0650-bn254-pairing-output.md",
       "title": "BN254 Pairing with Target Group Output",
       "authors": [
-        "SK, ZZ (Anza)"
+        "SK",
+        "ZZ (Anza)"
       ],
       "status": "Idea",
       "statusMeaning": "An early proposal. The SIMD process describes Idea as the stage before a formal draft.",

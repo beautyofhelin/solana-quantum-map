@@ -1,18 +1,18 @@
 {
-  "generatedAt": "2026-12-30T14:20:40.525Z",
+  "generatedAt": "2026-12-31T12:49:12.696Z",
   "source": "https://github.com/solana-foundation/solana-improvement-documents",
   "events": [
     {
       "kind": "pull-request-opened",
-      "proposalId": "XXXX-signer-policy",
+      "proposalId": "pr-798",
       "date": "2026-12-30",
       "commit": null,
       "pullRequest": 798,
-      "title": "SIMD-XXXX-signer-policy is an open pull request",
+      "title": "Pull request #798 opened",
       "detail": "Pull request #798 adds this proposal file and has not been merged.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/798",
       "commitUrl": null,
-      "id": "pull-request-opened|XXXX-signer-policy||798|2026-12-30||"
+      "id": "pull-request-opened|pr-798||798|2026-12-30||"
     },
     {
       "kind": "pull-request-opened",
@@ -304,17 +304,17 @@
     },
     {
       "kind": "status-changed",
-      "proposalId": "0505",
+      "proposalId": "0506",
       "date": "2026-11-26",
       "commit": "1536c3eceda1779de191453246f939e53d8d7c94",
       "pullRequest": 738,
       "from": "Review",
       "to": "Withdrawn",
-      "title": "SIMD-0505 status changed from Review to Withdrawn",
+      "title": "SIMD-0506 status changed from Review to Withdrawn",
       "detail": "The status line in the proposal document changed.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/commit/1536c3eceda1779de191453246f939e53d8d7c94",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/1536c3eceda1779de191453246f939e53d8d7c94",
-      "id": "status-changed|0505|1536c3eceda1779de191453246f939e53d8d7c94|738|2026-11-26|Review|Withdrawn"
+      "id": "status-changed|0506|1536c3eceda1779de191453246f939e53d8d7c94|738|2026-11-26|Review|Withdrawn"
     },
     {
       "kind": "merged",
@@ -366,15 +366,15 @@
     },
     {
       "kind": "pull-request-opened",
-      "proposalId": "xxxx-entry-timestamp",
+      "proposalId": "pr-732",
       "date": "2026-11-14",
       "commit": null,
       "pullRequest": 732,
-      "title": "SIMD-xxxx-entry-timestamp is an open pull request",
+      "title": "Pull request #732 opened",
       "detail": "Pull request #732 adds this proposal file and has not been merged.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/732",
       "commitUrl": null,
-      "id": "pull-request-opened|xxxx-entry-timestamp||732|2026-11-14||"
+      "id": "pull-request-opened|pr-732||732|2026-11-14||"
     },
     {
       "kind": "merged",
@@ -2002,27 +2002,27 @@
     },
     {
       "kind": "merged",
-      "proposalId": "0505",
+      "proposalId": "0506",
       "date": "2026-04-01",
       "commit": "b18917125795dc549c0657154f151e3efbbcf2ac",
       "pullRequest": 506,
-      "title": "SIMD-0505 was merged into the repository",
+      "title": "SIMD-0506 was merged into the repository",
       "detail": "Pull request #506 is named in the commit that added this proposal file.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/506",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/b18917125795dc549c0657154f151e3efbbcf2ac",
-      "id": "merged|0505|b18917125795dc549c0657154f151e3efbbcf2ac|506|2026-04-01||"
+      "id": "merged|0506|b18917125795dc549c0657154f151e3efbbcf2ac|506|2026-04-01||"
     },
     {
       "kind": "proposal-added",
-      "proposalId": "0505",
+      "proposalId": "0506",
       "date": "2026-04-01",
       "commit": "b18917125795dc549c0657154f151e3efbbcf2ac",
       "pullRequest": 506,
-      "title": "SIMD-0505 appeared in the repository",
+      "title": "SIMD-0506 appeared in the repository",
       "detail": "The proposal file was added in a commit associated with pull request #506.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/506",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/b18917125795dc549c0657154f151e3efbbcf2ac",
-      "id": "proposal-added|0505|b18917125795dc549c0657154f151e3efbbcf2ac|506|2026-04-01||"
+      "id": "proposal-added|0506|b18917125795dc549c0657154f151e3efbbcf2ac|506|2026-04-01||"
     },
     {
       "kind": "pull-request-opened",
@@ -3338,27 +3338,27 @@
     },
     {
       "kind": "merged",
-      "proposalId": "XXXX-bn254-g2-syscalls",
+      "proposalId": "0302",
       "date": "2025-07-18",
       "commit": "e7b6dc35d93244cbd450e2db7b83ab9da54abe09",
       "pullRequest": 302,
-      "title": "SIMD-XXXX-bn254-g2-syscalls was merged into the repository",
+      "title": "SIMD-0302 was merged into the repository",
       "detail": "Pull request #302 is named in the commit that added this proposal file.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/302",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/e7b6dc35d93244cbd450e2db7b83ab9da54abe09",
-      "id": "merged|XXXX-bn254-g2-syscalls|e7b6dc35d93244cbd450e2db7b83ab9da54abe09|302|2025-07-18||"
+      "id": "merged|0302|e7b6dc35d93244cbd450e2db7b83ab9da54abe09|302|2025-07-18||"
     },
     {
       "kind": "proposal-added",
-      "proposalId": "XXXX-bn254-g2-syscalls",
+      "proposalId": "0302",
       "date": "2025-07-18",
       "commit": "e7b6dc35d93244cbd450e2db7b83ab9da54abe09",
       "pullRequest": 302,
-      "title": "SIMD-XXXX-bn254-g2-syscalls appeared in the repository",
+      "title": "SIMD-0302 appeared in the repository",
       "detail": "The proposal file was added in a commit associated with pull request #302.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/302",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/e7b6dc35d93244cbd450e2db7b83ab9da54abe09",
-      "id": "proposal-added|XXXX-bn254-g2-syscalls|e7b6dc35d93244cbd450e2db7b83ab9da54abe09|302|2025-07-18||"
+      "id": "proposal-added|0302|e7b6dc35d93244cbd450e2db7b83ab9da54abe09|302|2025-07-18||"
     },
     {
       "kind": "merged",
@@ -3946,27 +3946,27 @@
     },
     {
       "kind": "merged",
-      "proposalId": "0250",
+      "proposalId": "0256",
       "date": "2025-03-25",
       "commit": "602f52e815996c6c1f633ab9f1325b2fe99cca1d",
       "pullRequest": 256,
-      "title": "SIMD-0250 was merged into the repository",
+      "title": "SIMD-0256 was merged into the repository",
       "detail": "Pull request #256 is named in the commit that added this proposal file.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/256",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/602f52e815996c6c1f633ab9f1325b2fe99cca1d",
-      "id": "merged|0250|602f52e815996c6c1f633ab9f1325b2fe99cca1d|256|2025-03-25||"
+      "id": "merged|0256|602f52e815996c6c1f633ab9f1325b2fe99cca1d|256|2025-03-25||"
     },
     {
       "kind": "proposal-added",
-      "proposalId": "0250",
+      "proposalId": "0256",
       "date": "2025-03-25",
       "commit": "602f52e815996c6c1f633ab9f1325b2fe99cca1d",
       "pullRequest": 256,
-      "title": "SIMD-0250 appeared in the repository",
+      "title": "SIMD-0256 appeared in the repository",
       "detail": "The proposal file was added in a commit associated with pull request #256.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/256",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/602f52e815996c6c1f633ab9f1325b2fe99cca1d",
-      "id": "proposal-added|0250|602f52e815996c6c1f633ab9f1325b2fe99cca1d|256|2025-03-25||"
+      "id": "proposal-added|0256|602f52e815996c6c1f633ab9f1325b2fe99cca1d|256|2025-03-25||"
     },
     {
       "kind": "status-changed",
@@ -4350,51 +4350,51 @@
     },
     {
       "kind": "merged",
-      "proposalId": "simd-0170-builtin-instruction-cost-and-budget",
+      "proposalId": "0170",
       "date": "2024-12-11",
       "commit": "fa07e4edd10eaaffa044d874586378fb61aa02ef",
       "pullRequest": 170,
-      "title": "SIMD-simd-0170-builtin-instruction-cost-and-budget was merged into the repository",
+      "title": "SIMD-0170 was merged into the repository",
       "detail": "Pull request #170 is named in the commit that added this proposal file.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/170",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/fa07e4edd10eaaffa044d874586378fb61aa02ef",
-      "id": "merged|simd-0170-builtin-instruction-cost-and-budget|fa07e4edd10eaaffa044d874586378fb61aa02ef|170|2024-12-11||"
+      "id": "merged|0170|fa07e4edd10eaaffa044d874586378fb61aa02ef|170|2024-12-11||"
     },
     {
       "kind": "merged",
-      "proposalId": "simd-0182-conditional-cu-metering",
+      "proposalId": "0182",
       "date": "2024-12-11",
       "commit": "51e9a72ebb594218f358bf327364f3fd81b72861",
       "pullRequest": 182,
-      "title": "SIMD-simd-0182-conditional-cu-metering was merged into the repository",
+      "title": "SIMD-0182 was merged into the repository",
       "detail": "Pull request #182 is named in the commit that added this proposal file.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/182",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/51e9a72ebb594218f358bf327364f3fd81b72861",
-      "id": "merged|simd-0182-conditional-cu-metering|51e9a72ebb594218f358bf327364f3fd81b72861|182|2024-12-11||"
+      "id": "merged|0182|51e9a72ebb594218f358bf327364f3fd81b72861|182|2024-12-11||"
     },
     {
       "kind": "proposal-added",
-      "proposalId": "simd-0170-builtin-instruction-cost-and-budget",
+      "proposalId": "0170",
       "date": "2024-12-11",
       "commit": "fa07e4edd10eaaffa044d874586378fb61aa02ef",
       "pullRequest": 170,
-      "title": "SIMD-simd-0170-builtin-instruction-cost-and-budget appeared in the repository",
+      "title": "SIMD-0170 appeared in the repository",
       "detail": "The proposal file was added in a commit associated with pull request #170.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/170",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/fa07e4edd10eaaffa044d874586378fb61aa02ef",
-      "id": "proposal-added|simd-0170-builtin-instruction-cost-and-budget|fa07e4edd10eaaffa044d874586378fb61aa02ef|170|2024-12-11||"
+      "id": "proposal-added|0170|fa07e4edd10eaaffa044d874586378fb61aa02ef|170|2024-12-11||"
     },
     {
       "kind": "proposal-added",
-      "proposalId": "simd-0182-conditional-cu-metering",
+      "proposalId": "0182",
       "date": "2024-12-11",
       "commit": "51e9a72ebb594218f358bf327364f3fd81b72861",
       "pullRequest": 182,
-      "title": "SIMD-simd-0182-conditional-cu-metering appeared in the repository",
+      "title": "SIMD-0182 appeared in the repository",
       "detail": "The proposal file was added in a commit associated with pull request #182.",
       "url": "https://github.com/solana-foundation/solana-improvement-documents/pull/182",
       "commitUrl": "https://github.com/solana-foundation/solana-improvement-documents/commit/51e9a72ebb594218f358bf327364f3fd81b72861",
-      "id": "proposal-added|simd-0182-conditional-cu-metering|51e9a72ebb594218f358bf327364f3fd81b72861|182|2024-12-11||"
+      "id": "proposal-added|0182|51e9a72ebb594218f358bf327364f3fd81b72861|182|2024-12-11||"
     },
     {
       "kind": "merged",

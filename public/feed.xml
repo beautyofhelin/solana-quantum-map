@@ -2,14 +2,14 @@
 <feed xmlns="http://www.w3.org/2005/Atom">
   <title>Solana Quantum Map recent changes</title>
   <id>https://beautyofhelin.github.io/solana-quantum-map</id>
-  <updated>2026-12-30T14:20:40.525Z</updated>
+  <updated>2026-12-31T12:49:12.696Z</updated>
   <link href="https://beautyofhelin.github.io/solana-quantum-map/feed.xml" rel="self" />
   <subtitle>New proposals, status changes, and merges from the source repository. A listed change is not a claim that a proposal is accepted or live.</subtitle>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/798#pull-request-opened|XXXX-signer-policy||798|2026-12-30||</id>
-    <title>SIMD-XXXX-signer-policy is an open pull request</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/798#pull-request-opened|pr-798||798|2026-12-30||</id>
+    <title>Pull request #798 opened</title>
     <updated>2026-12-30T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=XXXX-signer-policy" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=pr-798" />
     <summary>Pull request #798 adds this proposal file and has not been merged. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/798</summary>
   </entry>
   <entry>
@@ -181,10 +181,10 @@
     <summary>The proposal file was added in a commit associated with pull request #579. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/579</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/commit/1536c3eceda1779de191453246f939e53d8d7c94#status-changed|0505|1536c3eceda1779de191453246f939e53d8d7c94|738|2026-11-26|Review|Withdrawn</id>
-    <title>SIMD-0505 status changed from Review to Withdrawn</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/commit/1536c3eceda1779de191453246f939e53d8d7c94#status-changed|0506|1536c3eceda1779de191453246f939e53d8d7c94|738|2026-11-26|Review|Withdrawn</id>
+    <title>SIMD-0506 status changed from Review to Withdrawn</title>
     <updated>2026-11-26T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0505" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0506" />
     <summary>The status line in the proposal document changed. Source: https://github.com/solana-foundation/solana-improvement-documents/commit/1536c3eceda1779de191453246f939e53d8d7c94</summary>
   </entry>
   <entry>
@@ -216,10 +216,10 @@
     <summary>The proposal file was added in a commit associated with pull request #706. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/706</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/732#pull-request-opened|xxxx-entry-timestamp||732|2026-11-14||</id>
-    <title>SIMD-xxxx-entry-timestamp is an open pull request</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/732#pull-request-opened|pr-732||732|2026-11-14||</id>
+    <title>Pull request #732 opened</title>
     <updated>2026-11-14T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=xxxx-entry-timestamp" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=pr-732" />
     <summary>Pull request #732 adds this proposal file and has not been merged. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/732</summary>
   </entry>
   <entry>
@@ -1105,17 +1105,17 @@
     <summary>The proposal file was added in a commit associated with pull request #431. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/431</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/506#merged|0505|b18917125795dc549c0657154f151e3efbbcf2ac|506|2026-04-01||</id>
-    <title>SIMD-0505 was merged into the repository</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/506#merged|0506|b18917125795dc549c0657154f151e3efbbcf2ac|506|2026-04-01||</id>
+    <title>SIMD-0506 was merged into the repository</title>
     <updated>2026-04-01T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0505" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0506" />
     <summary>Pull request #506 is named in the commit that added this proposal file. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/506</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/506#proposal-added|0505|b18917125795dc549c0657154f151e3efbbcf2ac|506|2026-04-01||</id>
-    <title>SIMD-0505 appeared in the repository</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/506#proposal-added|0506|b18917125795dc549c0657154f151e3efbbcf2ac|506|2026-04-01||</id>
+    <title>SIMD-0506 appeared in the repository</title>
     <updated>2026-04-01T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0505" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0506" />
     <summary>The proposal file was added in a commit associated with pull request #506. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/506</summary>
   </entry>
   <entry>
@@ -1875,17 +1875,17 @@
     <summary>The proposal file was added in a commit associated with pull request #160. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/160</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/302#merged|XXXX-bn254-g2-syscalls|e7b6dc35d93244cbd450e2db7b83ab9da54abe09|302|2025-07-18||</id>
-    <title>SIMD-XXXX-bn254-g2-syscalls was merged into the repository</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/302#merged|0302|e7b6dc35d93244cbd450e2db7b83ab9da54abe09|302|2025-07-18||</id>
+    <title>SIMD-0302 was merged into the repository</title>
     <updated>2025-07-18T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=XXXX-bn254-g2-syscalls" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0302" />
     <summary>Pull request #302 is named in the commit that added this proposal file. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/302</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/302#proposal-added|XXXX-bn254-g2-syscalls|e7b6dc35d93244cbd450e2db7b83ab9da54abe09|302|2025-07-18||</id>
-    <title>SIMD-XXXX-bn254-g2-syscalls appeared in the repository</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/302#proposal-added|0302|e7b6dc35d93244cbd450e2db7b83ab9da54abe09|302|2025-07-18||</id>
+    <title>SIMD-0302 appeared in the repository</title>
     <updated>2025-07-18T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=XXXX-bn254-g2-syscalls" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0302" />
     <summary>The proposal file was added in a commit associated with pull request #302. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/302</summary>
   </entry>
   <entry>
@@ -2204,17 +2204,17 @@
     <summary>The proposal file was added in a commit associated with pull request #242. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/242</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/256#merged|0250|602f52e815996c6c1f633ab9f1325b2fe99cca1d|256|2025-03-25||</id>
-    <title>SIMD-0250 was merged into the repository</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/256#merged|0256|602f52e815996c6c1f633ab9f1325b2fe99cca1d|256|2025-03-25||</id>
+    <title>SIMD-0256 was merged into the repository</title>
     <updated>2025-03-25T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0250" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0256" />
     <summary>Pull request #256 is named in the commit that added this proposal file. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/256</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/256#proposal-added|0250|602f52e815996c6c1f633ab9f1325b2fe99cca1d|256|2025-03-25||</id>
-    <title>SIMD-0250 appeared in the repository</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/256#proposal-added|0256|602f52e815996c6c1f633ab9f1325b2fe99cca1d|256|2025-03-25||</id>
+    <title>SIMD-0256 appeared in the repository</title>
     <updated>2025-03-25T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0250" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0256" />
     <summary>The proposal file was added in a commit associated with pull request #256. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/256</summary>
   </entry>
   <entry>
@@ -2428,31 +2428,31 @@
     <summary>The proposal file was added in a commit associated with pull request #186. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/186</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/170#merged|simd-0170-builtin-instruction-cost-and-budget|fa07e4edd10eaaffa044d874586378fb61aa02ef|170|2024-12-11||</id>
-    <title>SIMD-simd-0170-builtin-instruction-cost-and-budget was merged into the repository</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/170#merged|0170|fa07e4edd10eaaffa044d874586378fb61aa02ef|170|2024-12-11||</id>
+    <title>SIMD-0170 was merged into the repository</title>
     <updated>2024-12-11T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=simd-0170-builtin-instruction-cost-and-budget" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0170" />
     <summary>Pull request #170 is named in the commit that added this proposal file. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/170</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/182#merged|simd-0182-conditional-cu-metering|51e9a72ebb594218f358bf327364f3fd81b72861|182|2024-12-11||</id>
-    <title>SIMD-simd-0182-conditional-cu-metering was merged into the repository</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/182#merged|0182|51e9a72ebb594218f358bf327364f3fd81b72861|182|2024-12-11||</id>
+    <title>SIMD-0182 was merged into the repository</title>
     <updated>2024-12-11T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=simd-0182-conditional-cu-metering" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0182" />
     <summary>Pull request #182 is named in the commit that added this proposal file. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/182</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/170#proposal-added|simd-0170-builtin-instruction-cost-and-budget|fa07e4edd10eaaffa044d874586378fb61aa02ef|170|2024-12-11||</id>
-    <title>SIMD-simd-0170-builtin-instruction-cost-and-budget appeared in the repository</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/170#proposal-added|0170|fa07e4edd10eaaffa044d874586378fb61aa02ef|170|2024-12-11||</id>
+    <title>SIMD-0170 appeared in the repository</title>
     <updated>2024-12-11T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=simd-0170-builtin-instruction-cost-and-budget" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0170" />
     <summary>The proposal file was added in a commit associated with pull request #170. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/170</summary>
   </entry>
   <entry>
-    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/182#proposal-added|simd-0182-conditional-cu-metering|51e9a72ebb594218f358bf327364f3fd81b72861|182|2024-12-11||</id>
-    <title>SIMD-simd-0182-conditional-cu-metering appeared in the repository</title>
+    <id>https://github.com/solana-foundation/solana-improvement-documents/pull/182#proposal-added|0182|51e9a72ebb594218f358bf327364f3fd81b72861|182|2024-12-11||</id>
+    <title>SIMD-0182 appeared in the repository</title>
     <updated>2024-12-11T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=simd-0182-conditional-cu-metering" />
+    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0182" />
     <summary>The proposal file was added in a commit associated with pull request #182. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/182</summary>
   </entry>
   <entry>
@@ -2571,7 +2571,7 @@
     <id>https://github.com/solana-foundation/solana-improvement-documents/commit/58ab7ca5d86ae1d034515729aaf4739d2a92795a#status-changed|0009|58ab7ca5d86ae1d034515729aaf4739d2a92795a|169|2024-10-11|Draft|Accepted</id>
     <title>SIMD-0009 status changed from Draft to Accepted</title>
     <updated>2024-10-11T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0009" />
+    <link href="https://github.com/solana-foundation/solana-improvement-documents/commit/58ab7ca5d86ae1d034515729aaf4739d2a92795a" />
     <summary>The status line in the proposal document changed. Source: https://github.com/solana-foundation/solana-improvement-documents/commit/58ab7ca5d86ae1d034515729aaf4739d2a92795a</summary>
   </entry>
   <entry>
@@ -2865,7 +2865,7 @@
     <id>https://github.com/solana-foundation/solana-improvement-documents/pull/9#merged|0009|178b73cb0d4460a97655e00f1df10804c0bee4f9|9|2024-05-21||</id>
     <title>SIMD-0009 was merged into the repository</title>
     <updated>2024-05-21T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0009" />
+    <link href="https://github.com/solana-foundation/solana-improvement-documents/pull/9" />
     <summary>Pull request #9 is named in the commit that added this proposal file. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/9</summary>
   </entry>
   <entry>
@@ -2879,7 +2879,7 @@
     <id>https://github.com/solana-foundation/solana-improvement-documents/pull/9#proposal-added|0009|178b73cb0d4460a97655e00f1df10804c0bee4f9|9|2024-05-21||</id>
     <title>SIMD-0009 appeared in the repository</title>
     <updated>2024-05-21T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=0009" />
+    <link href="https://github.com/solana-foundation/solana-improvement-documents/pull/9" />
     <summary>The proposal file was added in a commit associated with pull request #9. Source: https://github.com/solana-foundation/solana-improvement-documents/pull/9</summary>
   </entry>
   <entry>
@@ -3166,7 +3166,7 @@
     <id>https://github.com/solana-foundation/solana-improvement-documents/commit/81c19a86bcdeac5b04e17f2025ce5bcd973d54d0#proposal-added|XXXX-syscall-get-remaining-compute-units|81c19a86bcdeac5b04e17f2025ce5bcd973d54d0||2023-05-17||</id>
     <title>SIMD-XXXX-syscall-get-remaining-compute-units appeared in the repository</title>
     <updated>2023-05-17T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=XXXX-syscall-get-remaining-compute-units" />
+    <link href="https://github.com/solana-foundation/solana-improvement-documents/commit/81c19a86bcdeac5b04e17f2025ce5bcd973d54d0" />
     <summary>The proposal file was added to the repository. Source: https://github.com/solana-foundation/solana-improvement-documents/commit/81c19a86bcdeac5b04e17f2025ce5bcd973d54d0</summary>
   </entry>
   <entry>
@@ -3180,7 +3180,7 @@
     <id>https://github.com/solana-foundation/solana-improvement-documents/commit/0c350833f3bea4a6b729b3777a564c1c7b4cb559#proposal-added|XXXX-syscall-for-secp256r1-sigverify|0c350833f3bea4a6b729b3777a564c1c7b4cb559||2023-05-14||</id>
     <title>SIMD-XXXX-syscall-for-secp256r1-sigverify appeared in the repository</title>
     <updated>2023-05-14T00:00:00Z</updated>
-    <link href="https://beautyofhelin.github.io/solana-quantum-map/?simd=XXXX-syscall-for-secp256r1-sigverify" />
+    <link href="https://github.com/solana-foundation/solana-improvement-documents/commit/0c350833f3bea4a6b729b3777a564c1c7b4cb559" />
     <summary>The proposal file was added to the repository. Source: https://github.com/solana-foundation/solana-improvement-documents/commit/0c350833f3bea4a6b729b3777a564c1c7b4cb559</summary>
   </entry>
   <entry>

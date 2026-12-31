@@ -20,7 +20,20 @@ export function siteBase(siteUrl) {
   return text;
 }
 
-export function buildJsonFeed(history, siteUrl = "") {
+function feedProposalId(event, proposals) {
+  if (!proposals) return event.proposalId || null;
+  if (event.kind === "pull-request-opened" && event.pullRequest) {
+    const open = proposals.filter((proposal) => proposal.origin === "open-pr" && proposal.pullRequest?.number === event.pullRequest);
+    const exact = open.find((proposal) => proposal.id === event.proposalId);
+    if (exact) return exact.id;
+    if (open.length && !proposals.some((proposal) => proposal.id === event.proposalId)) {
+      return open.length === 1 ? open[0].id : null;
+    }
+  }
+  return proposals.find((proposal) => proposal.id === event.proposalId)?.id || null;
+}
+
+export function buildJsonFeed(history, siteUrl = "", proposals = null) {
   if (!history || !Array.isArray(history.events)) {
     throw new Error("Cannot build a JSON feed without a change-history events list.");
   }
@@ -33,21 +46,25 @@ export function buildJsonFeed(history, siteUrl = "") {
       ? null
       : "The public site URL is not configured yet. Entries link to the source commit or pull request.",
     updated: history.generatedAt || null,
-    items: history.events.map((event) => ({
-      id: event.id,
-      title: event.title,
-      date: event.date,
-      kind: event.kind,
-      proposalId: event.proposalId,
-      summary: event.detail,
-      sourceUrl: event.url,
-      commitUrl: event.commitUrl || null,
-      siteUrl: base && event.proposalId ? `${base}/?simd=${encodeURIComponent(event.proposalId)}` : null,
-    })),
+    items: history.events.map((event) => {
+      const proposalId = feedProposalId(event, proposals);
+      const starUrl = base && proposalId ? base + "/?simd=" + encodeURIComponent(proposalId) : null;
+      return {
+        id: event.id,
+        title: event.title,
+        date: event.date,
+        kind: event.kind,
+        proposalId: proposals ? proposalId : event.proposalId,
+        summary: event.detail,
+        sourceUrl: event.url,
+        commitUrl: event.commitUrl || null,
+        siteUrl: starUrl || (base && proposals ? event.url : null),
+      };
+    }),
   };
 }
 
-export function buildAtomFeed(history, siteUrl = "") {
+export function buildAtomFeed(history, siteUrl = "", proposals = null) {
   if (!history || !Array.isArray(history.events)) {
     throw new Error("Cannot build an Atom feed without a change-history events list.");
   }
@@ -55,7 +72,8 @@ export function buildAtomFeed(history, siteUrl = "") {
   const updated = history.generatedAt || history.events[0]?.date || "1970-01-01T00:00:00.000Z";
   const self = base ? `${base}/feed.xml` : "feed.xml";
   const entries = history.events.map((event) => {
-    const link = base && event.proposalId ? `${base}/?simd=${encodeURIComponent(event.proposalId)}` : event.url;
+    const proposalId = feedProposalId(event, proposals);
+    const link = base && proposalId ? base + "/?simd=" + encodeURIComponent(proposalId) : event.url;
     return [
       "  <entry>",
       `    <id>${xml(event.url)}#${xml(event.id)}</id>`,

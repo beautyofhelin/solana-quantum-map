@@ -2,7 +2,7 @@
 
 ![The galaxy assembling, then the Quantum Storm illustration](hero.gif)
 
-A living star map of Solana’s future proposals: every SIMD is a star, and the light of that star is the document’s real status.
+A living star map of Solana’s improvement proposals (SIMDs): every SIMD is a star, and the light of that star is the document’s real status.
 
 The public site is [https://beautyofhelin.github.io/solana-quantum-map/](https://beautyofhelin.github.io/solana-quantum-map/).
 
@@ -12,9 +12,9 @@ This is an independent community project. It is not affiliated with or endorsed 
 
 The map contains every markdown proposal in [`proposals/`](https://github.com/solana-foundation/solana-improvement-documents/tree/main/proposals) plus proposal files that exist only in open pull requests. Open pull requests sit on an outer track and are drawn as open diamonds, so they cannot be mistaken for documents already merged into the repository.
 
-The quantum constellation links proposals that are genuinely about post-quantum security or signatures. Status and whether a proposal is still an open pull request come from the current snapshot, so a later status change or a merged pull request shows up on the star, the card, the shield, and the storm captions.
+The quantum constellation links proposals whose main subject is post-quantum security or signatures. Each proposal's status, and whether it is still an open pull request, come from the current snapshot. When a status changes or a pull request is merged, the star, card, shield and storm captions update to match.
 
-Click a star to see the links that document actually states. Front matter fields `supersedes`, `superseded-by`, and `extends`, and a Dependencies section, are drawn as declared links. A SIMD number that only appears in the prose is listed as a mention. The map does not infer a dependency that the document does not state.
+Click a star to see the links that document actually states. The front matter fields `supersedes`, `superseded-by` and `extends`, plus any Dependencies section, are drawn as declared links. A SIMD number that only appears in the prose is listed as a mention. The map does not infer a dependency that the document does not state.
 
 **Recent changes** lists new proposals, status changes, and merges from the source repository git history, plus proposal files that are still open pull requests. Each entry has a date and a link to the commit or pull request. The view can show the last 7, 30, or 90 days. Stars with a change in that window pulse, unless the device asks for reduced motion.
 
@@ -34,7 +34,7 @@ The legend shows how many proposals sit under each status. Each star card also l
 
 - Distance from the center is time. Older proposals sit nearer the core; newer ones sit farther out.
 - The two spiral arms are only a layout. They do not encode a technical category.
-- The dense arm particles, dust lanes, core glow, and background nebula are decorative. They are not proposals. Proposal stars are larger, use the legend colours, and stay distinct from that decoration.
+- The dense arm particles, dust lanes, core glow, and background nebula are decorative. They are not proposals. Proposal stars are larger, use the legend colors, and stay distinct from that decoration.
 - Color and brightness follow status: Idea and Draft are copper, Review is gold, Accepted and Activated are pale starlight, Implemented is cooler white, Stagnant and Withdrawn are dim, Living documents are warm parchment.
 - Activated stars carry a short diffraction cross. Other statuses do not.
 - Open pull requests are hollow diamonds on the outer track.
@@ -59,7 +59,7 @@ Sound is off until you turn it on. Each proposal has a pentatonic note derived f
 
 A snapshot is committed in `public/data/galaxy.json`, so the site works without a network call. `npm run refresh` downloads the public repository tarball and the open pull request list. No API token is required.
 
-When the site is open, it asks GitHub whether `main` contains a newer committed snapshot. The open page uses that copy when it passes the same checks as a refresh. If GitHub cannot be reached, or the remote file is missing, empty, broken, or much smaller, the page keeps the copy that was built with the site. It never draws an empty map.
+When the site is open, it asks GitHub whether `main` contains a newer committed snapshot. The open page uses that copy when it passes the same checks as a refresh. If GitHub cannot be reached, or the remote file is missing, empty, or broken, the page keeps the copy that was built with the site. The page also keeps the built-in copy if the remote snapshot contains fewer than 85% of the built-in proposals or fewer than 90% of the built-in repository proposals (both minimums are rounded up). The page is designed not to draw an empty map.
 
 The source repository does not publish a license file for the proposal documents. GitHub reports no repository license. This project does not republish those documents. Cards use short summaries written from the source text and link to the original. The tooling `package.json` in that repository declares ISC; that declaration is not treated as a license for the proposal texts.
 
@@ -88,7 +88,7 @@ A push to `main` runs the GitHub Pages workflow, which tests, builds, and deploy
 
 The open page also reads the validated snapshot from `main` when it loads, so a visitor can see newer proposal data even before the next deploy finishes. The JSON and Atom files on the site update when the Pages workflow deploys again.
 
-If the source cannot be reached, GitHub refuses the public request, the file format changes, the git history cannot be read, or the number of proposals drops sharply, the workflow fails and leaves the last good snapshot in place. It never publishes an empty or partial map. The change history is extended with new entries. Earlier entries are kept.
+If the source cannot be reached, GitHub refuses the public request, the file format changes, the git history cannot be read, or the number of proposals drops sharply, the workflow fails and leaves the last good snapshot in place. The workflow is designed not to publish an empty or partial map. The change history is extended with new entries. Earlier entries are kept.
 
 New proposals appear on their own. If nobody has written a short explanation yet, the card uses the document’s own summary, or says that the summary is missing. A new proposal does not join the quantum constellation automatically. The workflow lists possible candidates in its run summary so a person can review them.
 
@@ -114,6 +114,6 @@ Questions or corrections: open an issue, or write to beautyofhelin@gmail.com.
 
 Proposal documents: [solana-foundation/solana-improvement-documents](https://github.com/solana-foundation/solana-improvement-documents).
 
-Type: Fraunces and Source Sans 3, served locally.
+Fonts: Fraunces and Source Sans 3, served locally.
 
 Code in this repository is MIT licensed. See `LICENSE`.

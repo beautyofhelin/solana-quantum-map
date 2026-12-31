@@ -247,6 +247,7 @@ function revealFromScrub(value) {
     $("clean-date").textContent = label;
   }
   $("clean-date").hidden = !(state.clean && state.reveal < 0.999);
+  $("scrub").setAttribute("aria-valuetext", state.reveal >= 0.999 ? "All proposals" : "Proposals created through " + $("time-label").textContent);
   applyFilters();
 }
 
@@ -1264,7 +1265,7 @@ function renderTrail() {
   $("trail-items").innerHTML = (state.data.quantum.members || []).map((member) => {
     const proposal = state.data.proposals.find((item) => item.id === member.id);
     if (!proposal) return "";
-    return `<article class="trail-card"><h3><button type="button" data-id="${escapeHtml(proposal.id)}">SIMD-${escapeHtml(proposal.simd || proposal.id)}</button></h3><p>${escapeHtml(member.contribution)}</p>${trailNotes(member.trail || { notes: [] }, proposal)}</article>`;
+    return `<article class="trail-card"><h3><button type="button" data-id="${escapeHtml(proposal.id)}">SIMD-${escapeHtml(proposal.simd || proposal.id)}</button><span class="trail-title">${escapeHtml(displayTitle(proposal))}</span></h3><p>${escapeHtml(member.contribution)}</p>${trailNotes(member.trail || { notes: [] }, proposal)}</article>`;
   }).join("");
 }
 

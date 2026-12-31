@@ -148,10 +148,26 @@ export function relatedSimdIds(body) {
   return [...ids];
 }
 
+function splitAuthors(text) {
+  const parts = [];
+  let current = "";
+  let depth = 0;
+  for (const char of String(text)) {
+    if (char === "(" || char === "[" || char === "<") depth += 1;
+    else if ((char === ")" || char === "]" || char === ">") && depth > 0) depth -= 1;
+    if (char === "," && depth === 0) {
+      parts.push(current.trim());
+      current = "";
+    } else current += char;
+  }
+  parts.push(current.trim());
+  return parts.filter(Boolean);
+}
+
 export function authorsFrom(data) {
   const value = data.authors;
-  if (Array.isArray(value)) return value.map((item) => String(item).trim()).filter(Boolean);
-  if (typeof value === "string" && value.trim()) return [value.trim()];
+  if (Array.isArray(value)) return value.flatMap((item) => splitAuthors(item));
+  if (typeof value === "string" && value.trim()) return splitAuthors(value);
   return [];
 }
 
