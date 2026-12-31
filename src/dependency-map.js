@@ -1,4 +1,4 @@
-import { escapeHtml } from "./safe-html.js";
+import { escapeHtml, safeGithubUrl } from "./safe-html.js";
 
 // Declared front-matter links only. Mentions in the text are not dependencies.
 const BUILD_KINDS = new Set(["depends-on", "extends", "supersedes", "superseded-by"]);
@@ -68,7 +68,7 @@ export function buildDependencyMap(proposals, id, { depth = 2, edges = declaredE
     };
   });
   const keep = new Set(level.keys());
-  const mapEdges = edges.filter((e) => keep.has(e.from) && keep.has(e.to) && level.get(e.from) !== level.get(e.to));
+  const mapEdges = edges.filter((e) => keep.has(e.from) && keep.has(e.to));
   const count = (pred) => nodes.filter((n) => pred(n.level)).length;
   return {
     nodes,
@@ -100,34 +100,6 @@ export function dependencySummary(map) {
     parts.push(plural(s.builtOnDirect, "document") + " build" + (s.builtOnDirect === 1 ? "s" : "") + " on it directly" + (s.builtOnTotal > s.builtOnDirect ? " and " + s.builtOnTotal + " within two steps" : ""));
   } else parts.push("no document declares that it builds on this one");
   return parts.join("; ") + ".";
-}
-
-/** Wrap a title into at most two lines of about `max` characters, with an ellipsis if cut. */
-export function wrapTitle(text, max, lines = 2) {
-  const words = String(text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
-  const out = [];
-  let line = "";
-  let i = 0;
-  for (; i < words.length; i++) {
-    const word = words[i];
-    const next = line ? line + " " + word : word;
-    if (next.length <= max) { line = next; continue; }
-    if (!line) { line = word; continue; }
-    out.push(line);
-    line = word;
-    if (out.length === lines - 1) { i++; break; }
-  }
-  if (out.length < lines) {
-    const rest = [line, ...words.slice(i)].filter(Boolean).join(" ");
-    if (rest) out.push(rest);
-  }
-  return out.slice(0, lines).map((l, idx) => (idx === lines - 1 || l.length > max) ? shortTitle(l, max) : l);
-}
-
-function shortTitle(text, max) {
-  const t = String(text || "").replace(/\s+/g, " ").trim();
-  if (t.length <= max) return t;
-  return t.slice(0, Math.max(1, max - 1)).replace(/[\s,.;:-]+$/, "") + "…";
 }
 
 export function nodeLabel(id) {
@@ -202,43 +174,119 @@ export function dependencyPath(points) {
   if (points.length > 1) d += " L" + last[0] + " " + last[1];
   return d;
 }
+// Closed pull requests verified in solana-foundation/solana-improvement-documents.
+// Unknown documents without a verified source remain non-clickable.
+const VERIFIED_CLOSED_PRS = {
+  "0077": "Programify Feature Gate Program",
+  "0161": "SBPF versioning and feature gating",
+  "0164": "ExtendProgramChecked loader-v3 instruction",
+  "0630": "FLH Slot Time Compensation",
+  "0677": "Vote Account v5",
+};
 
-function labelWidth(text) {
-  // Conservative width for the uppercase 10px section label.
-  let width = 0;
-  for (const ch of text.toUpperCase()) {
-    if (ch === " ") width += 4;
-    else if ("MW".includes(ch)) width += 10.5;
-    else if ("I·.,".includes(ch)) width += 4.5;
-    else width += 8;
+export function closedProposalLink(id) {
+  if (!Object.hasOwn(VERIFIED_CLOSED_PRS, id)) return null;
+  const query = "is:pr SIMD-" + id + " in:title";
+  return {
+    title: VERIFIED_CLOSED_PRS[id],
+    url: "https://github.com/solana-foundation/solana-improvement-documents/pulls?q=" + encodeURIComponent(query),
+  };
+}
+
+function textWidth(text, size) {
+  let units = 0;
+  for (const ch of String(text)) {
+    if (" iljtfI.,;:'!|()[]·\`".includes(ch)) units += ch === " " ? 0.25 : 0.29;
+    else if ("mwMW@%".includes(ch)) units += 0.84;
+    else if (/[A-Z0-9]/.test(ch)) units += 0.62;
+    else if (ch === "_" || ch === "/") units += 0.48;
+    else units += 0.51;
   }
-  return Math.ceil(width + 4);
+  return units * size;
+}
+
+function wrapWords(text, width, size) {
+  const words = String(text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+  const lines = [];
+  let line = "";
+  for (const word of words) {
+    const candidate = line ? line + " " + word : word;
+    if (textWidth(candidate, size) <= width) { line = candidate; continue; }
+    if (line) { lines.push(line); line = ""; }
+    if (textWidth(word, size) <= width) { line = word; continue; }
+    // Break unusually long identifiers at natural separators where possible.
+    const pieces = word.split(/(?<=[_/\-])|(?=[A-Z][a-z])/).filter(Boolean);
+    for (const piece of pieces) {
+      if (textWidth(line + piece, size) <= width) { line += piece; continue; }
+      if (line) { lines.push(line); line = ""; }
+      for (const ch of piece) {
+        if (line && textWidth(line + ch, size) > width) { lines.push(line); line = ""; }
+        line += ch;
+      }
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+/** Fit a complete title without dropping any words. */
+export function fitDependencyTitle(text, width) {
+  for (const size of [12.5, 12, 11.5, 11, 10.5]) {
+    const lines = wrapWords(text, width, size);
+    if (lines.length <= 3) return { lines, size, lineHeight: size + 2.5 };
+  }
+  const size = 10.5;
+  return { lines: wrapWords(text, width, size), size, lineHeight: 13 };
+}
+
+/** Describe a node's declared links, preserving their direction. */
+export function dependencyConnections(map, id) {
+  const byId = new Map(map.nodes.map((n) => [n.id, n]));
+  return map.edges.filter((e) => e.from === id || e.to === id).map((e) => {
+    const other = e.from === id ? e.to : e.from;
+    const n = byId.get(other);
+    return {
+      ...e, other,
+      direction: e.from === id ? "out" : "in",
+      title: n?.title || closedProposalLink(other)?.title || "",
+    };
+  });
+}
+
+function relationWord(kind) {
+  return kind === "extends" ? "extends" : kind === "supersedes" ? "replaces" : "depends on";
+}
+
+export function connectionDescription(c) {
+  return nodeLabel(c.from) + " " + relationWord(c.kind) + " " + nodeLabel(c.to);
 }
 
 /**
- * Lay out the map in rows (older foundations at the top) for a given pixel width.
- * Edges run along horizontal channels and vertical gaps, never through boxes.
- * Returns plain geometry so it can be tested without a browser.
+ * Clean bus layout. One continuous trunk runs down the left side.
+ * Every row hangs from a horizontal rail with a short stub into each box.
+ * The selected proposal spans the full width of its row.
  */
 export function layoutDependencyMap(map, width, { maxPerLevel = 9, expanded = [] } = {}) {
   const W = Math.max(240, Math.floor(width));
-  const outer = W >= 500 ? 12 : 9;
-  const gap = W >= 500 ? 14 : 12;
-  const nodeH = 50;
-  const available = W - outer * 2;
-  const perRow = Math.max(1, Math.min(3, Math.floor((W + 8) / 120)));
-  const nodeW = Math.floor((available - gap * (perRow - 1)) / perRow);
+  const center = 5;
+  const inset = 16;
+  const perRow = W >= 640 ? 3 : 2;
+  const gap = 10;
+  const nodeW = Math.floor((W - inset - gap * (perRow - 1)) / perRow);
+  const colX = (c) => inset + c * (nodeW + gap);
   const levels = [...new Set(map.nodes.map((n) => n.level))].sort((a, b) => a - b);
   const open = new Set([...expanded].map(Number));
-  const placed = new Map();
+
   const order = new Map();
-  const neighbours = (id) => map.edges.filter((e) => e.from === id || e.to === id).map((e) => (e.from === id ? e.to : e.from));
-  const byDistance = [...levels].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
   const sortedRows = new Map();
-  for (const lvl of byDistance) {
+  for (const lvl of [...levels].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b)) {
     const all = map.nodes.filter((n) => n.level === lvl);
     const key = (n) => {
-      const ranks = neighbours(n.id).filter((o) => order.has(o)).map((o) => order.get(o));
+      const ranks = map.edges
+        .filter((e) => e.from === n.id || e.to === n.id)
+        .map((e) => e.from === n.id ? e.to : e.from)
+        .filter((id) => order.has(id))
+        .map((id) => order.get(id));
       return ranks.length ? ranks.reduce((s, v) => s + v, 0) / ranks.length : Infinity;
     };
     all.sort((a, b) => Number(b.present) - Number(a.present) || key(a) - key(b) || a.id.localeCompare(b.id));
@@ -246,21 +294,12 @@ export function layoutDependencyMap(map, width, { maxPerLevel = 9, expanded = []
     sortedRows.set(lvl, all);
   }
 
-  const rows = [];
-  const bands = [];
-  const addBand = (type, h, level) => {
-    const prev = bands[bands.length - 1];
-    let space = 2;
-    if (prev) {
-      if (prev.type === "label") space = 9;
-      else if (type === "label") space = 13;
-      else if (type === "chip" || prev.type === "chip") space = 14;
-      else space = 16;
-    }
-    const y = prev ? prev.y + prev.h + space : space;
-    const band = { type, y, h, level, obstacles: [], index: bands.length };
-    bands.push(band);
-    return band;
+  const rows = [], nodes = [], bus = [], obstacles = [];
+  const placed = new Map();
+  let y = 0;
+  let exit = null;
+  const connect = (entry) => {
+    if (exit !== null && entry > exit) bus.push({ type: "trunk", points: [[center, exit], [center, entry]] });
   };
 
   for (const lvl of levels) {
@@ -268,168 +307,155 @@ export function layoutDependencyMap(map, width, { maxPerLevel = 9, expanded = []
     const expandable = all.length > maxPerLevel;
     const isOpen = expandable && open.has(lvl);
     const shown = isOpen ? all : all.slice(0, maxPerLevel);
-    const hidden = all.length - shown.length;
+    if (rows.length) y += 10;
     const label = ROW_LABEL[String(lvl)] || "";
     const text = label + (all.length > 1 ? " · " + all.length : "");
-    const labelBand = addBand("label", 14, lvl);
-    const row = { level: lvl, label, text, y: labelBand.y, hidden, total: all.length, expanded: isOpen, chip: null };
-    labelBand.obstacles.push({ x: outer, y: labelBand.y, w: Math.min(available, labelWidth(text)), h: 14 });
+    const row = { level: lvl, label, text, y, hidden: all.length - shown.length, total: all.length, expanded: isOpen, chip: null, labelSize: 10 };
+    // Section labels stay on the left half so the central trunk remains clear.
+    const labelLimit = W - inset;
+    while (row.labelSize > 8 && text.length * row.labelSize * 0.69 > labelLimit) row.labelSize -= 0.5;
+    row.labelWidth = Math.min(labelLimit, Math.ceil(text.length * row.labelSize * 0.69));
+    obstacles.push({ x: inset, y, w: row.labelWidth, h: 14, type: "label" });
     rows.push(row);
+    y += 17;
 
-    const lines = Math.ceil(shown.length / perRow);
-    for (let line = 0; line < lines; line++) {
-      const band = addBand("nodes", nodeH, lvl);
-      const slice = shown.slice(line * perRow, line * perRow + perRow);
-      const gridW = perRow * nodeW + (perRow - 1) * gap;
-      const gridX = Math.round((W - gridW) / 2);
-      const x0 = (perRow - slice.length) % 2 === 0
-        ? gridX + ((perRow - slice.length) / 2) * (nodeW + gap)
-        : Math.round((W - (slice.length * nodeW + (slice.length - 1) * gap)) / 2);
-      slice.forEach((node, i) => {
-        const n = { ...node, x: x0 + i * (nodeW + gap), y: band.y, w: nodeW, h: nodeH, band: band.index };
-        placed.set(node.id, n);
-        band.obstacles.push(n);
+    const items = shown.map((node) => ({ node }));
+    if (expandable) items.push({ chip: true });
+
+    for (let i = 0; i < items.length; i += perRow) {
+      const slice = items.slice(i, i + perRow);
+      let rail = null;
+      rail = y + 2;
+      y = rail + 9;
+
+      const prepared = slice.map((item, c) => {
+        if (item.chip) return { chip: true, x: colX(c), w: nodeW };
+        const n = item.node;
+        const w = slice.length === 1 ? W - inset : nodeW;
+        const x = colX(c);
+        const archive = !n.present ? closedProposalLink(n.id) : null;
+        const title = n.present ? n.title : archive ? archive.title : "Not in this snapshot";
+        const fitted = fitDependencyTitle(title, w - 20);
+        const connections = dependencyConnections(map, n.id);
+        const outgoing = connections.filter((e) => e.direction === "out");
+        const incoming = connections.filter((e) => e.direction === "in");
+        const links = [];
+        const addLinks = (prefix, list) => {
+          if (!list.length) return;
+          const ids = [...new Set(list.map((e) => e.other))].sort((a, b) => a.localeCompare(b));
+          const labels = ids.map((id, index) => index === 0 || /^pr-/.test(id) ? nodeLabel(id) : id);
+          links.push(...wrapWords(prefix + " " + labels.join(", "), w - 20, 10.5));
+        };
+        // Keep both directions visible, with outgoing declared links first.
+        addLinks("links to:", outgoing);
+        if (!outgoing.length) addLinks("linked from:", incoming);
+        const titleY = 29;
+        const linkY = titleY + Math.max(1, fitted.lines.length - 1) * fitted.lineHeight + 17;
+        const h = Math.ceil(linkY + Math.max(0, links.length - 1) * 13 + 8);
+        return { ...n, x, w, rail, fitted, links, titleY, linkY, h, archive, connections };
       });
-    }
-    if (expandable) {
-      const band = addBand("chip", 34, lvl);
-      const chipW = Math.min(150, available);
-      row.chip = { x: Math.round((W - chipW) / 2), y: band.y, w: chipW, h: band.h, level: lvl };
-      band.obstacles.push(row.chip);
+
+      const h = Math.max(34, ...prepared.map((p) => p.chip ? 34 : p.h));
+      const alignedLinks = Math.max(0, ...prepared.filter((p) => !p.chip).map((p) => p.linkY));
+      for (const p of prepared) {
+        if (!p.chip) {
+          p.h += alignedLinks - p.linkY;
+          p.linkY = alignedLinks;
+        }
+      }
+      const nodeHeight = Math.max(0, ...prepared.filter((p) => !p.chip).map((p) => p.h));
+      const lineH = nodeHeight || h;
+      const entry = rail;
+      connect(entry);
+
+      const anchors = [];
+      prepared.forEach((p) => {
+        const xCenter = p.x + p.w / 2;
+        if (p.chip) {
+          row.chip = { x: p.x, y, w: p.w, h: 36, level: lvl };
+          obstacles.push({ ...row.chip, type: "chip" });
+          anchors.push(xCenter);
+          bus.push({ type: "stub", points: [[xCenter, rail], [xCenter, y]] });
+          return;
+        }
+        const n = { ...p, y, h: lineH, rail };
+        nodes.push(n);
+        placed.set(n.id, n);
+        obstacles.push({ x: n.x, y: n.y, w: n.w, h: n.h, type: "nodes", id: n.id });
+        anchors.push(xCenter);
+        bus.push({ type: "stub", node: n.id, points: [[xCenter, rail], [xCenter, y]] });
+      });
+
+      const xs = [...anchors, center];
+      bus.push({ type: "rail", points: [[Math.min(...xs), rail], [Math.max(...xs), rail]] });
+      exit = rail;
+      y += lineH + 7;
     }
   }
 
-  const last = bands[bands.length - 1];
-  const height = last ? last.y + last.h + 4 : 0;
-  // Channel k sits above band k; the final channel sits below the last band.
-  const channels = bands.map((band, k) => {
-    if (k === 0) return Math.max(0, band.y / 2);
-    const prev = bands[k - 1];
-    return (prev.y + prev.h + band.y) / 2;
+  const edges = map.edges.filter((e) => placed.has(e.from) && placed.has(e.to)).map((e) => {
+    let a = placed.get(e.from), b = placed.get(e.to);
+    if (a.y > b.y) [a, b] = [b, a];
+    const ax = a.x + a.w / 2, bx = b.x + b.w / 2;
+    let points;
+    if (a.rail === b.rail) {
+      points = [[ax, a.y], [ax, a.rail], [bx, b.rail], [bx, b.y]];
+    } else {
+      points = [[ax, a.y], [ax, a.rail], [center, a.rail], [center, b.rail], [bx, b.rail], [bx, b.y]];
+    }
+    points = simplify(points);
+    const first = points[0], last = points[points.length - 1];
+    return { ...e, x1: first[0], y1: first[1], x2: last[0], y2: last[1], points, d: dependencyPath(points) };
   });
-  channels.push(last ? last.y + last.h + 2 : 0);
 
-  const baseTracks = new Set([outer / 2, W - outer / 2]);
-  for (const band of bands) {
-    if (band.type !== "nodes") continue;
-    for (let i = 0; i < band.obstacles.length - 1; i++) {
-      const a = band.obstacles[i], b = band.obstacles[i + 1];
-      baseTracks.add((a.x + a.w + b.x) / 2);
-    }
-  }
-  const clear = (bandIndex, x) => x >= 1 && x <= W - 1
-    && !bands[bandIndex].obstacles.some((b) => x > b.x - 2 && x < b.x + b.w + 2);
-
-  const visibleEdges = map.edges.filter((e) => placed.has(e.from) && placed.has(e.to));
-  const routed = new Map();
-  const used = new Set();
-  const distanceOf = (e) => Math.abs(placed.get(e.from).band - placed.get(e.to).band);
-  const routingOrder = visibleEdges.map((e, index) => ({ e, index }))
-    .sort((p, q) => distanceOf(p.e) - distanceOf(q.e) || p.index - q.index);
-
-  for (const { e, index } of routingOrder) {
-    const a = placed.get(e.from), b = placed.get(e.to);
-    const upper = a.y < b.y ? a : b;
-    const lower = a.y < b.y ? b : a;
-    const sx = upper.x + upper.w / 2, sy = upper.y + upper.h;
-    const tx = lower.x + lower.w / 2, ty = lower.y;
-    const start = upper.band + 1, end = lower.band;
-    const xs = [...new Set([...baseTracks, sx, tx])].sort((p, q) => p - q);
-    const si = xs.indexOf(sx), ti = xs.indexOf(tx);
-
-    // Each state records the preceding state instead of copying the whole path.
-    const empty = () => Array.from({ length: xs.length }, () => [null, null]);
-    let current = empty();
-    current[si][0] = { cost: 0, point: [sx, channels[start]], prev: { point: [sx, sy], prev: null } };
-    const relax = (slot, dir, cost, point, prev) => {
-      if (!slot[dir] || cost < slot[dir].cost - 1e-9) slot[dir] = { cost, point, prev };
-    };
-    const bend = 22;
-    for (let c = start; c <= end; c++) {
-      for (let i = 0; i < xs.length; i++) {
-        const from = current[i][0];
-        if (!from) continue;
-        for (let j = 0; j < xs.length; j++) {
-          if (i === j) continue;
-          if (c === end ? j !== ti : !clear(c, xs[j])) continue;
-          const distance = Math.abs(xs[j] - xs[i]);
-          let cost = from.cost + distance * 0.55 + bend;
-          if (used.has(e.kind + ":h:" + c + ":" + Math.min(xs[i], xs[j]))) cost -= Math.min(10, distance * 0.08);
-          relax(current[j], 1, cost, [xs[j], channels[c]], from);
-        }
-      }
-      if (c === end) break;
-      const next = empty();
-      for (let j = 0; j < xs.length; j++) {
-        if (!clear(c, xs[j])) continue;
-        const distance = channels[c + 1] - channels[c];
-        const shared = used.has(e.kind + ":v:" + c + ":" + xs[j]);
-        const costMove = distance * (shared ? 0.7 : 1);
-        for (let dir = 0; dir < 2; dir++) {
-          const from = current[j][dir];
-          if (from) relax(next[j], 0, from.cost + costMove + (dir === 1 ? bend : 0), [xs[j], channels[c + 1]], from);
-        }
-      }
-      current = next;
-    }
-    const candidates = current[ti]
-      .map((s, dir) => s && { s, cost: s.cost + (dir === 1 ? bend : 0) })
-      .filter(Boolean)
-      .sort((p, q) => p.cost - q.cost);
-    if (!candidates.length) throw new Error("No clear route between " + e.from + " and " + e.to);
-    const raw = [[tx, ty]];
-    for (let s = candidates[0].s; s; s = s.prev) raw.push(s.point);
-    raw.reverse();
-    const points = simplify(raw);
-    for (let i = 0; i < points.length - 1; i++) {
-      const [x1, y1] = points[i], [x2, y2] = points[i + 1];
-      if (x1 === x2) {
-        for (let c = start; c < end; c++) {
-          if (y1 <= channels[c] && y2 >= channels[c + 1]) used.add(e.kind + ":v:" + c + ":" + x1);
-        }
-      } else {
-        used.add(e.kind + ":h:" + channels.indexOf(y1) + ":" + Math.min(x1, x2));
-      }
-    }
-    routed.set(index, { ...e, x1: sx, y1: sy, x2: tx, y2: ty, points, d: dependencyPath(points) });
-  }
-
-  return {
-    width: W, height, nodeW, nodeH, perRow,
-    nodes: [...placed.values()], rows,
-    edges: visibleEdges.map((e, i) => routed.get(i)),
-    obstacles: bands.flatMap((b) => b.obstacles.map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, type: b.type, id: o.id }))),
-  };
+  return { width: W, height: Math.max(0, y - 3), nodeW, perRow, center, nodes, rows, edges, bus, obstacles };
 }
 
 /** SVG markup for the map. Status colours come from the legend swatches. */
 export function renderDependencySvg(map, width, swatch = {}, options = {}) {
   const L = layoutDependencyMap(map, width, options);
-  const chars = Math.max(8, Math.floor((L.nodeW - 18) / 6.1));
+  const busSvg = L.bus.map((b) =>
+    '<path class="dep-bus" d="' + dependencyPath(b.points) + '" />'
+  ).join("");
   const edgeSvg = L.edges.map((e) =>
     '<path class="dep-edge dep-' + escapeHtml(e.kind) + '" data-from="' + escapeHtml(e.from) + '" data-to="' + escapeHtml(e.to) + '" d="' + e.d + '" />'
   ).join("");
-  const inset = L.width >= 500 ? 12 : 9;
-  const rowSvg = L.rows.map((r) =>
-    '<text class="dep-row" x="' + inset + '" y="' + (r.y + 11) + '">' + escapeHtml(r.text) + '</text>'
-  ).join("");
+  const rowSvg = L.rows.map((r) => {
+    return '<text class="dep-row" x="16" y="' + (r.y + 11) + '" style="font-size:' + r.labelSize + 'px"'
+      + '>' + escapeHtml(r.text) + '</text>';
+  }).join("");
 
   const renderNode = (n) => {
     const color = swatch[n.status] || "#8a8174";
     const label = nodeLabel(n.id);
-    const titleLines = n.present ? wrapTitle(n.title, chars) : ["Not in this snapshot"];
-    const full = label + (n.title ? ": " + n.title : "") + " · " + n.status;
+    const title = n.present ? n.title : n.archive ? n.archive.title : "Not in this snapshot";
+    const relationText = n.connections.map(connectionDescription).join("; ");
+    const full = label + ": " + title + " · " + n.status + (n.archive ? " · closed pull request on GitHub" : "")
+      + (relationText ? "\n" + relationText : "");
+    const aria = escapeHtml(label + ": " + title + " · " + n.status + (relationText ? ". " + relationText : ""));
     const attrs = n.present && n.level !== 0
-      ? 'role="button" tabindex="0" data-related="' + escapeHtml(n.id) + '" aria-label="Open ' + escapeHtml(full) + '"'
-      : 'aria-label="' + escapeHtml(full) + '"';
+      ? 'role="button" tabindex="0" data-related="' + escapeHtml(n.id) + '" aria-label="Open ' + aria + '"'
+      : n.archive
+        ? 'aria-label="Search GitHub pull requests for ' + escapeHtml(label) + ": " + escapeHtml(title) + '"'
+        : 'tabindex="0" aria-label="' + aria + '"';
     const cls = "dep-node" + (n.level === 0 ? " dep-self" : "") + (n.present ? "" : " dep-missing");
-    return '<g class="' + cls + '" ' + attrs + ' data-dep-node="' + escapeHtml(n.id) + '" data-level="' + n.level + '" transform="translate(' + n.x + ' ' + n.y + ')">'
-      + '<title>' + escapeHtml(full) + '</title><rect width="' + n.w + '" height="' + n.h + '" rx="5" />'
-      + '<rect class="dep-swatch" x="0" y="0" width="4" height="' + n.h + '" rx="2" fill="' + escapeHtml(color) + '" />'
-      + '<text class="dep-id" x="11" y="15">' + escapeHtml(label) + '</text>'
-      + titleLines.map((line, i) => '<text class="dep-title" x="11" y="' + (30 + i * 13) + '">' + escapeHtml(line) + '</text>').join("")
+    const status = n.archive ? (n.w >= 210 ? "Not in snapshot · GitHub ↗" : "GitHub ↗") : n.present ? (n.status === "Open pull request" ? "Open PR" : n.status) : "";
+    const statusFits = status && textWidth(label, 11.5) + textWidth(status, 10) + 32 < n.w;
+    const body = '<g class="' + cls + '" ' + attrs + ' data-dep-node="' + escapeHtml(n.id) + '" data-level="' + n.level
+      + '" transform="translate(' + n.x + ' ' + n.y + ')">'
+      + '<title>' + escapeHtml(full) + '</title><rect width="' + n.w + '" height="' + n.h + '" rx="6" />'
+      + '<rect class="dep-swatch" x="0" y="8" width="3" height="' + (n.h - 16) + '" rx="1.5" fill="' + escapeHtml(color) + '" />'
+      + '<text class="dep-id" x="11" y="16">' + escapeHtml(label) + '</text>'
+      + (statusFits ? '<text class="dep-status" x="' + (n.w - 9) + '" y="16" text-anchor="end">' + escapeHtml(status) + '</text>' : '')
+      + n.fitted.lines.map((line, i) => '<text class="dep-title" x="11" y="' + (n.titleY + i * n.fitted.lineHeight) + '" style="font-size:' + n.fitted.size + 'px">' + escapeHtml(line) + '</text>').join("")
+      + n.links.map((line, i) => '<text class="dep-links" x="11" y="' + (n.linkY + i * 13) + '">' + escapeHtml(line) + '</text>').join("")
       + '</g>';
+    if (n.archive) {
+      return '<a class="dep-external" href="' + escapeHtml(safeGithubUrl(n.archive.url)) + '" target="_blank" rel="noopener noreferrer">' + body + '</a>';
+    }
+    return body;
   };
+
   const content = L.rows.map((r) => {
     const nodes = L.nodes.filter((n) => n.level === r.level).map(renderNode).join("");
     if (!r.chip) return nodes;
@@ -438,9 +464,9 @@ export function renderDependencySvg(map, width, swatch = {}, options = {}) {
     const aria = r.expanded ? "Show fewer documents in " + r.label : "Show " + plural(r.hidden, "more document") + " in " + r.label;
     return nodes + '<g class="dep-more" role="button" tabindex="0" data-dep-toggle="' + r.level + '" aria-expanded="' + r.expanded
       + '" aria-controls="card-deps-map" aria-label="' + escapeHtml(aria) + '" transform="translate(' + c.x + ' ' + c.y + ')">'
-      + '<rect width="' + c.w + '" height="' + c.h + '" rx="17" />'
-      + '<text x="' + (c.w / 2) + '" y="21" text-anchor="middle">' + escapeHtml(text) + '</text></g>';
+      + '<rect width="' + c.w + '" height="' + c.h + '" rx="18" />'
+      + '<text x="' + (c.w / 2) + '" y="22" text-anchor="middle">' + escapeHtml(text) + '</text></g>';
   }).join("");
   return '<svg class="dep-svg" viewBox="0 0 ' + L.width + ' ' + L.height + '" width="' + L.width + '" height="' + L.height
-    + '" role="group" aria-label="Declared dependency map">' + edgeSvg + rowSvg + content + '</svg>';
+    + '" role="group" aria-label="Declared dependency map">' + busSvg + edgeSvg + rowSvg + content + '</svg>';
 }

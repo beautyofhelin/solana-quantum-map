@@ -15,7 +15,7 @@ import {
   statusKey,
   summarizeChanges,
 } from "./view-helpers.js";
-import { buildDependencyMap, declaredEdges, dependencySummary, renderDependencySvg } from "./dependency-map.js";
+import { buildDependencyMap, connectionDescription, declaredEdges, dependencyConnections, dependencySummary, renderDependencySvg } from "./dependency-map.js";
 import { REFRESH_INTERVAL_MS, afterglowShareUrl, fetchClusterSnapshot, renderAfterglowBody } from "./afterglow.js";
 
 const STATUS_SWATCH = {
@@ -277,20 +277,23 @@ function renderDependencies(proposal, { preserve = false } = {}) {
   const linked = map.nodes.length > 1;
   $("card-deps-summary").textContent = dependencySummary(map);
   $("card-deps-key").hidden = !linked;
+  $("card-deps-detail").hidden = !linked;
   const box = $("card-deps-map");
   box.hidden = !linked;
   if (!linked) { box.innerHTML = ""; state.depWidth = 0; return; }
   const active = document.activeElement;
   const hadFocus = preserve && active && box.contains(active);
   const focusToggle = hadFocus ? active.getAttribute("data-dep-toggle") : null;
-  const focusNode = hadFocus ? active.getAttribute("data-related") : null;
+  const focusNode = hadFocus ? (active.getAttribute("data-dep-node") || (active.matches(".dep-external") ? active.querySelector(".dep-node")?.getAttribute("data-dep-node") : null)) : null;
   const width = Math.floor(box.clientWidth || $("card").clientWidth - 28);
   state.depWidth = width;
+  state.depMap = map;
+  showDependencyDetail(null);
   box.innerHTML = renderDependencySvg(map, width, STATUS_SWATCH, { expanded: state.depExpanded });
   let restore = null;
   if (focusToggle !== null) restore = [...box.querySelectorAll("[data-dep-toggle]")].find((el) => el.dataset.depToggle === focusToggle);
-  if (focusNode !== null) restore = [...box.querySelectorAll(".dep-node[data-related]")].find((el) => el.dataset.related === focusNode);
-  restore?.focus({ preventScroll: true });
+  if (focusNode !== null) restore = [...box.querySelectorAll(".dep-node")].find((el) => el.dataset.depNode === focusNode);
+  (restore?.closest(".dep-external") || restore)?.focus({ preventScroll: true });
 }
 
 function toggleDependencyRow(level) {
@@ -307,9 +310,10 @@ function toggleDependencyRow(level) {
   const rowNodes = [...box.querySelectorAll(".dep-node")].filter((el) => Number(el.dataset.level) === level);
   let target = [...box.querySelectorAll("[data-dep-toggle]")].find((el) => Number(el.dataset.depToggle) === level);
   if (expanding) {
-    const firstNew = rowNodes.slice(9).find((el) => el.hasAttribute("data-related"));
+    const firstNew = rowNodes.slice(9).find((el) => (el.hasAttribute("data-related") || el.closest(".dep-external")));
     if (firstNew) target = firstNew;
   }
+  target = target?.closest(".dep-external") || target;
   target?.focus({ preventScroll: true });
   if (target) {
     const cr = card.getBoundingClientRect();
@@ -321,12 +325,75 @@ function toggleDependencyRow(level) {
     : "Row collapsed. Showing the first " + rowNodes.length + " documents.";
 }
 
-function lightDependency(node, on) {
-  const id = node?.dataset?.depNode;
-  if (!id) return;
-  for (const path of $("card-deps-map").querySelectorAll(".dep-edge")) {
-    if (path.dataset.from === id || path.dataset.to === id) path.classList.toggle("dep-lit", on);
+function showDependencyDetail(id) {
+  const detail = $("card-deps-detail");
+  if (!detail) return;
+  detail.replaceChildren();
+  detail.classList.remove("has-selection");
+  const map = state.depMap;
+  if (!id || !map) {
+    detail.textContent = "Hover over or focus a box to highlight its exact links. Each box also lists its links in text.";
+    return;
   }
+  const connections = dependencyConnections(map, id);
+  const selected = map.nodes.find((item) => item.id === id);
+  detail.classList.add("has-selection");
+  const heading = document.createElement("strong");
+  heading.textContent = (selected?.title || "SIMD-" + id) + ": " + connections.length + (connections.length === 1 ? " declared link" : " declared links");
+  detail.append(heading);
+  const groups = new Map();
+  for (const c of connections) {
+    const relation = c.kind === "extends" ? "extends" : c.kind === "supersedes" ? "replaces" : "depends on";
+    const self = c.direction === "out" ? c.from : c.to;
+    const other = c.other;
+    const key = c.direction + ":" + c.kind;
+    if (!groups.has(key)) {
+      groups.set(key, { kind: c.kind, items: [], prefix: c.direction === "out" ? relation : relation === "extends" ? "is extended by" : relation === "replaces" ? "is replaced by" : "is a dependency of", self });
+    }
+    groups.get(key).items.push(/^pr-/.test(other) ? "PR #" + other.slice(3) : "SIMD-" + other);
+  }
+  const list = document.createElement("ul");
+  for (const g of groups.values()) {
+    const li = document.createElement("li");
+    li.className = "dep-detail-" + g.kind;
+    const self = /^pr-/.test(g.self) ? "PR #" + g.self.slice(3) : "SIMD-" + g.self;
+    li.textContent = self + " " + g.prefix + " " + g.items.join(", ");
+    list.append(li);
+  }
+  detail.append(list);
+}
+
+function lightDependency(node, on) {
+  const box = $("card-deps-map");
+  const svg = box.querySelector("svg");
+  if (!svg) return;
+  let id = node?.dataset?.depNode || null;
+  if (!on && node) {
+    // Keep a keyboard-focused box highlighted when the pointer leaves another box.
+    const focused = document.activeElement;
+    const focusedNode = focused && box.contains(focused)
+      ? (focused.matches(".dep-external") ? focused.querySelector(".dep-node") : focused)
+      : null;
+    id = focusedNode ? focusedNode.getAttribute("data-dep-node") : null;
+    if (node && focusedNode === node) id = null;
+  }
+  const related = new Set(id ? [id] : []);
+  for (const path of svg.querySelectorAll(".dep-edge")) {
+    const hit = Boolean(id) && (path.dataset.from === id || path.dataset.to === id);
+    path.classList.toggle("dep-lit", hit);
+    if (hit) {
+      related.add(path.dataset.from);
+      related.add(path.dataset.to);
+    }
+  }
+  svg.classList.toggle("dep-highlighting", Boolean(id));
+  for (const item of svg.querySelectorAll(".dep-node")) {
+    const key = item.dataset.depNode;
+    item.classList.toggle("dep-active", Boolean(id) && key === id);
+    item.classList.toggle("dep-peer", Boolean(id) && key !== id && related.has(key));
+    item.classList.toggle("dep-dim", Boolean(id) && !related.has(key));
+  }
+  showDependencyDetail(id);
 }
 
 function renderHistory(proposal) {
@@ -1300,7 +1367,20 @@ function bindUi() {
     if (state.data.proposals.some((item) => item.id === node.dataset.related)) openCard(node.dataset.related);
   });
   for (const [type, on] of [["pointerover", true], ["pointerout", false], ["focusin", true], ["focusout", false]]) {
-    $("card-deps-map").addEventListener(type, (event) => lightDependency(event.target.closest?.(".dep-node"), on));
+    $("card-deps-map").addEventListener(type, (event) => {
+      const resolve = (el) => {
+        const node = el?.closest?.(".dep-node");
+        if (node) return node;
+        return el?.closest?.(".dep-external")?.querySelector(".dep-node") || null;
+      };
+      const node = resolve(event.target);
+      if (node && resolve(event.relatedTarget) === node) return;
+      if (type === "focusout") {
+        lightDependency(null, false);
+        return;
+      }
+      lightDependency(node, on);
+    });
   }
   window.addEventListener("resize", () => {
     if (!state.selected || $("card").hidden) return;

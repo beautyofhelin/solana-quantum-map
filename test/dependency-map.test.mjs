@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildDependencyMap, declaredEdges, dependencySummary, layoutDependencyMap, renderDependencySvg, segmentHitsBox, wrapTitle } from "../src/dependency-map.js";
+import { buildDependencyMap, declaredEdges, dependencySummary, layoutDependencyMap, renderDependencySvg, segmentHitsBox } from "../src/dependency-map.js";
 
 const { proposals } = JSON.parse(readFileSync(new URL("../public/data/galaxy.json", import.meta.url), "utf8"));
 
@@ -64,12 +64,46 @@ test("layout never overlaps boxes or leaves the given width", () => {
   }
 });
 
-test("titles wrap to two lines and are cut with an ellipsis", () => {
-  const lines = wrapTitle("Alpenglow Validator Admission Ticket", 18);
-  assert.equal(lines.length, 2);
-  assert.ok(lines.every((l) => l.length <= 18));
-  assert.ok(lines[1].endsWith("…"));
-  assert.deepEqual(wrapTitle("Short", 18), ["Short"]);
+test("every proposal title is displayed in full at desktop and phone widths", () => {
+  const edges = declaredEdges(proposals);
+  for (const width of [240, 330, 360, 400, 530, 738]) {
+    for (const p of proposals) {
+      const map = buildDependencyMap(proposals, p.id, { edges });
+      if (map.nodes.length < 2) continue;
+      const L = layoutDependencyMap(map, width, { expanded: [-2, -1, 1, 2] });
+      for (const n of L.nodes.filter((node) => node.present)) {
+        const rendered = n.fitted.lines.join(" ");
+        assert.equal(rendered.replace(/\s/g, ""), n.title.replace(/\s/g, ""), p.id + " " + n.id + " at " + width);
+        assert.ok(!rendered.includes("…") || n.title.includes("…"));
+      }
+    }
+  }
+});
+
+test("missing documents link only to verified GitHub pull request searches", () => {
+  const map = buildDependencyMap(proposals, "0701");
+  const svg = renderDependencySvg(map, 530);
+  assert.ok(svg.includes("https://github.com/solana-foundation/solana-improvement-documents/pulls?q="));
+  assert.ok(svg.includes("SIMD-0677"));
+  assert.ok(svg.includes('target="_blank" rel="noopener noreferrer"'));
+  const unknown = buildDependencyMap([
+    { id: "9001", title: "Test", declared: [{ id: "9999", kind: "depends-on" }] },
+  ], "9001");
+  const unknownSvg = renderDependencySvg(unknown, 530);
+  assert.ok(!unknownSvg.includes("<a "));
+  assert.ok(unknownSvg.includes("Not in this snapshot"));
+});
+
+test("the bus includes both directions and links between documents at the same level", () => {
+  const map = buildDependencyMap(proposals, "0674");
+  const L = layoutDependencyMap(map, 530, { expanded: [-2] });
+  assert.ok(L.edges.some((e) => e.from === "0458" && e.to === "0387" && e.kind === "supersedes"));
+  for (const segment of L.bus) {
+    const [[x1, y1], [x2, y2]] = [segment.points[0], segment.points[segment.points.length - 1]];
+    for (const o of L.obstacles) {
+      assert.ok(!segmentHitsBox(x1, y1, x2, y2, o), segment.type + " crosses " + o.type);
+    }
+  }
 });
 
 test("rendered markup escapes titles", () => {
