@@ -80,6 +80,7 @@ Sound is off until you turn it on. Each proposal has a pentatonic note derived f
 - If WebGL is unavailable, the list view still works.
 - Each star has a link, for example `?simd=0772`. The Afterglow panel has a link too: `?panel=afterglow`.
 - `a` opens or closes the Afterglow panel.
+- Compare two proposals side by side: open a star card and choose "Compare with another proposal", or use a link such as `?compare=SIMD-0326,SIMD-0384`. The view shows status, authors, dates, declared links, direct and shared links, and the recorded GitHub history of both proposals on one timeline.
 
 ## Data
 

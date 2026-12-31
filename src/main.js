@@ -16,6 +16,7 @@ import {
   summarizeChanges,
 } from "./view-helpers.js";
 import { buildDependencyMap, connectionDescription, declaredEdges, dependencyConnections, dependencySummary, renderDependencySvg } from "./dependency-map.js";
+import { compareToken, parseCompareParam, pickerMatches, renderCompareBody, resolveProposal, shortLabel, proposalTitle, statusText } from "./compare.js";
 import { REFRESH_INTERVAL_MS, SNAPSHOT_FRESH_MS, afterglowShareUrl, fetchClusterSnapshot, formatAge, readStoredSnapshot, refreshButtonState, renderAfterglowBody, storeSnapshot } from "./afterglow.js";
 
 const STATUS_SWATCH = {
@@ -1516,6 +1517,10 @@ function bindUi() {
       return;
     }
     if (!isShortcut(event)) return;
+    if (state.compare?.open) {
+      if (event.key === "Escape") closeCompare();
+      return;
+    }
     if (event.key === "/") { event.preventDefault(); $("search").focus(); }
     if (event.key === "Escape") resetView();
     if (event.key === "h" || event.key === "H") setClean(!state.clean);
@@ -1891,6 +1896,293 @@ function renderTrail() {
   }).join("");
 }
 
+
+/* ---------- Compare two proposals ---------- */
+state.compare = { open: false, a: null, b: null, returnTo: null, unknown: [], active: { a: -1, b: -1 }, matches: { a: [], b: [] } };
+
+function compareInputText(proposal) {
+  return proposal ? `${shortLabel(proposal)} · ${proposalTitle(proposal)}` : "";
+}
+
+function syncCompareParam() {
+  const url = new URL(location.href);
+  const c = state.compare;
+  if (c.open) {
+    const tokens = [c.a ? compareToken(c.a) : c.unknown[0] || "", c.b ? compareToken(c.b) : c.unknown[1] || ""];
+    while (tokens.length && !tokens[tokens.length - 1]) tokens.pop();
+    url.searchParams.set("compare", tokens.join(","));
+    url.searchParams.delete("simd");
+    url.searchParams.delete("panel");
+  } else if (url.searchParams.has("compare")) {
+    url.searchParams.delete("compare");
+  } else {
+    return;
+  }
+  history.replaceState(null, "", url);
+}
+
+function renderCompare() {
+  const c = state.compare;
+  $("compare-body").innerHTML = renderCompareBody(c.a, c.b, state.data.proposals, state.history?.events);
+  for (const side of ["a", "b"]) {
+    const input = $("compare-input-" + side);
+    if (document.activeElement !== input) input.value = compareInputText(c[side]);
+  }
+  $("compare-swap").disabled = !(c.a || c.b);
+  $("compare-copy").disabled = !(c.a || c.b);
+}
+
+function setCompareStatus(message) {
+  $("compare-status").textContent = message || "";
+}
+
+function closeCompareOptions(side) {
+  const list = $("compare-options-" + side);
+  list.hidden = true;
+  list.innerHTML = "";
+  $("compare-input-" + side).setAttribute("aria-expanded", "false");
+  $("compare-input-" + side).removeAttribute("aria-activedescendant");
+  state.compare.active[side] = -1;
+}
+
+function renderCompareOptions(side) {
+  const c = state.compare;
+  const input = $("compare-input-" + side);
+  const list = $("compare-options-" + side);
+  const matches = pickerMatches(state.data.proposals, input.value, 8);
+  c.matches[side] = matches;
+  c.active[side] = -1;
+  list.innerHTML = matches.length
+    ? matches.map((p, i) => '<li role="option" id="compare-opt-' + side + '-' + i + '" data-cmp-pick="' + escapeHtml(p.id) + '" aria-selected="false"><span class="cmp-opt-id">' + escapeHtml(shortLabel(p)) + '</span><span class="cmp-opt-title">' + escapeHtml(proposalTitle(p)) + '</span><span class="cmp-opt-status">' + escapeHtml(statusText(p)) + '</span></li>').join("")
+    : '<li class="cmp-opt-none" role="option" aria-disabled="true">No proposal matches that.</li>';
+  list.hidden = false;
+  input.setAttribute("aria-expanded", "true");
+  input.removeAttribute("aria-activedescendant");
+}
+
+function highlightCompareOption(side, index) {
+  const c = state.compare;
+  const list = $("compare-options-" + side);
+  const items = [...list.querySelectorAll("[data-cmp-pick]")];
+  if (!items.length) return;
+  const next = (index + items.length) % items.length;
+  c.active[side] = next;
+  items.forEach((item, i) => {
+    item.setAttribute("aria-selected", i === next ? "true" : "false");
+    item.classList.toggle("active", i === next);
+  });
+  $("compare-input-" + side).setAttribute("aria-activedescendant", items[next].id);
+  items[next].scrollIntoView({ block: "nearest" });
+}
+
+function chooseCompare(side, proposal) {
+  const c = state.compare;
+  c[side] = proposal;
+  c.unknown[side === "a" ? 0 : 1] = "";
+  closeCompareOptions(side);
+  $("compare-input-" + side).value = compareInputText(proposal);
+  renderCompare();
+  syncCompareParam();
+  setCompareStatus(c.a && c.b ? "Comparing " + shortLabel(c.a) + " and " + shortLabel(c.b) + "." : shortLabel(proposal) + " chosen. Choose the other proposal.");
+}
+
+/** Turns typed text into a choice when the list is closed with Enter or focus leaves. */
+function commitCompareInput(side) {
+  const c = state.compare;
+  const input = $("compare-input-" + side);
+  const typed = input.value.trim();
+  if (!typed) {
+    if (c[side]) {
+      c[side] = null;
+      renderCompare();
+      syncCompareParam();
+    }
+    input.value = "";
+    return;
+  }
+  if (typed === compareInputText(c[side])) return;
+  const top = pickerMatches(state.data.proposals, typed, 2);
+  const found = resolveProposal(state.data.proposals, typed) || (top.length === 1 ? top[0] : null);
+  if (found) chooseCompare(side, found);
+  else {
+    setCompareStatus('No proposal matches "' + typed + '". Pick one from the list.');
+    input.value = compareInputText(c[side]);
+  }
+}
+
+function openCompare(aId, bId, { fromCard = null, focus = true } = {}) {
+  const c = state.compare;
+  const proposals = state.data.proposals;
+  skipOpening();
+  c.returnTo = fromCard;
+  c.unknown = [];
+  const rawA = aId ? String(aId) : "";
+  const rawB = bId ? String(bId) : "";
+  c.a = rawA ? resolveProposal(proposals, rawA) : null;
+  c.b = rawB ? resolveProposal(proposals, rawB) : null;
+  const problems = [];
+  if (rawA && !c.a) { problems.push('"' + rawA + '"'); c.unknown[0] = rawA; }
+  if (rawB && !c.b) { problems.push('"' + rawB + '"'); c.unknown[1] = rawB; }
+  if (state.selected && !fromCard) closeCard();
+  if (state.selected) {
+    $("card").hidden = true;
+    document.body.classList.remove("card-open");
+  }
+  setChanges(false);
+  setTrail(false);
+  setAfterglow(false);
+  if (state.list) setList(false);
+  c.open = true;
+  $("compare").hidden = false;
+  document.body.classList.add("compare-open");
+  $("compare-input-a").value = compareInputText(c.a);
+  $("compare-input-b").value = compareInputText(c.b);
+  renderCompare();
+  $("compare").scrollTop = 0;
+  syncCompareParam();
+  if (problems.length) setCompareStatus(problems.join(" and ") + (problems.length === 1 ? " is" : " are") + " not a proposal in this snapshot. Choose " + (problems.length === 1 ? "another" : "others") + " from the list.");
+  else if (c.a && c.b) setCompareStatus("Comparing " + shortLabel(c.a) + " and " + shortLabel(c.b) + ".");
+  else if (c.a) setCompareStatus(shortLabel(c.a) + " chosen. Choose a second proposal.");
+  else setCompareStatus("Choose two proposals to compare.");
+  if (focus) {
+    const target = !c.a ? $("compare-input-a") : !c.b ? $("compare-input-b") : $("compare-close");
+    target.focus({ preventScroll: true });
+  }
+}
+
+function closeCompare({ restore = true } = {}) {
+  const c = state.compare;
+  if (!c.open) return;
+  c.open = false;
+  $("compare").hidden = true;
+  document.body.classList.remove("compare-open");
+  closeCompareOptions("a");
+  closeCompareOptions("b");
+  syncCompareParam();
+  const back = c.returnTo;
+  c.returnTo = null;
+  if (restore && back && state.data.proposals.some((p) => p.id === back)) {
+    openCard(back);
+    $("card-compare")?.focus({ preventScroll: true });
+  } else if (restore && state.selected) {
+    state.selected = null;
+    setParam(null);
+  }
+}
+
+function bindCompare() {
+  $("card-compare").addEventListener("click", () => {
+    if (state.selected) openCompare(state.selected, null, { fromCard: state.selected });
+  });
+  $("compare-close").addEventListener("click", () => closeCompare());
+  $("compare-swap").addEventListener("click", () => {
+    const c = state.compare;
+    [c.a, c.b] = [c.b, c.a];
+    c.unknown = [c.unknown[1] || "", c.unknown[0] || ""];
+    $("compare-input-a").value = compareInputText(c.a);
+    $("compare-input-b").value = compareInputText(c.b);
+    renderCompare();
+    syncCompareParam();
+    setCompareStatus(c.a && c.b ? "Swapped. Comparing " + shortLabel(c.a) + " and " + shortLabel(c.b) + "." : "Swapped.");
+  });
+  $("compare-copy").addEventListener("click", async () => {
+    const btn = $("compare-copy");
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(location.href);
+      copied = true;
+    } catch {
+      copied = false;
+    }
+    btn.textContent = copied ? "Link copied" : "Copy failed";
+    setCompareStatus(copied ? "Link to this comparison copied." : "Could not copy. Copy the address from the address bar.");
+    setTimeout(() => { btn.textContent = "Copy link to this comparison"; }, 1800);
+  });
+  for (const side of ["a", "b"]) {
+    const input = $("compare-input-" + side);
+    const list = $("compare-options-" + side);
+    input.addEventListener("focus", () => {
+      input.select();
+      renderCompareOptions(side);
+    });
+    input.addEventListener("input", () => renderCompareOptions(side));
+    input.addEventListener("keydown", (event) => {
+      const c = state.compare;
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (list.hidden) renderCompareOptions(side);
+        highlightCompareOption(side, c.active[side] + (event.key === "ArrowDown" ? 1 : -1));
+      } else if (event.key === "Enter") {
+        event.preventDefault();
+        event.stopPropagation();
+        const pick = c.active[side] >= 0 ? c.matches[side][c.active[side]] : null;
+        if (pick) chooseCompare(side, pick);
+        else {
+          closeCompareOptions(side);
+          commitCompareInput(side);
+        }
+        if (side === "a" && c.a && !c.b) $("compare-input-b").focus({ preventScroll: true });
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!list.hidden) {
+          closeCompareOptions(side);
+          input.value = compareInputText(c[side]);
+        } else {
+          closeCompare();
+        }
+      } else if (event.key === "Tab") {
+        closeCompareOptions(side);
+        commitCompareInput(side);
+      }
+    });
+    input.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (document.activeElement === input) return;
+        closeCompareOptions(side);
+        if (state.compare.open) commitCompareInput(side);
+      }, 120);
+    });
+    list.addEventListener("pointerdown", (event) => {
+      const option = event.target.closest("[data-cmp-pick]");
+      if (!option) return;
+      event.preventDefault();
+      const proposal = state.data.proposals.find((p) => p.id === option.dataset.cmpPick);
+      if (proposal) chooseCompare(side, proposal);
+    });
+  }
+  $("compare-body").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-cmp-open]");
+    if (!button) return;
+    const id = button.dataset.cmpOpen;
+    closeCompare({ restore: false });
+    state.selected = null;
+    openCard(id);
+    $("card-close")?.focus({ preventScroll: true });
+  });
+  $("compare").addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.target.matches("input")) {
+      event.stopPropagation();
+      closeCompare();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = [...$("compare").querySelectorAll('button:not([disabled]), input, a[href], [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => el.offsetParent !== null);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  });
+}
+
 async function main() {
   const live = await loadLiveData();
   state.data = live.snapshot;
@@ -1929,6 +2221,7 @@ async function main() {
   renderList();
   updateChangesBadge();
   bindUi();
+  bindCompare();
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   if (reduced || params().get("film") === "1" || params().get("demo") === "1" || params().get("still") === "1") skipOpening();
@@ -1946,7 +2239,12 @@ async function main() {
     applyFilters();
   }
 
-  const startId = params().get("simd");
+  const compareRaw = params().get("compare");
+  const startId = compareRaw == null ? params().get("simd") : null;
+  if (compareRaw != null) {
+    const [ca, cb] = parseCompareParam(compareRaw);
+    openCompare(ca || null, cb || null);
+  }
   if (startId) openCard(startId);
   if (params().get("view") === "list") setList(true);
   if (params().get("clean") === "1") setClean(true);

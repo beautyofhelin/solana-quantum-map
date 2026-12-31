@@ -142,7 +142,36 @@
         <ul id="card-mentions"></ul>
         <p><a id="card-link" href="#" target="_blank" rel="noopener noreferrer">Open the original document</a></p>
         <p><button type="button" id="copy-link">Copy link to this star</button></p>
+        <p><button type="button" id="card-compare">Compare with another proposal</button></p>
       </article>
+
+      <section id="compare" class="compare" role="dialog" aria-modal="true" aria-labelledby="compare-heading" hidden>
+        <div class="cmp-bar">
+          <div class="cmp-bar-title">
+            <p class="kicker">Side by side</p>
+            <h2 id="compare-heading">Compare two proposals</h2>
+          </div>
+          <div class="cmp-bar-actions">
+            <button type="button" id="compare-copy">Copy link to this comparison</button>
+            <button type="button" id="compare-close">Close</button>
+          </div>
+        </div>
+        <div class="cmp-pickers">
+          <div class="cmp-picker" data-side="a">
+            <label for="compare-input-a"><span class="cmp-side-chip">A</span> First proposal</label>
+            <input id="compare-input-a" type="text" role="combobox" aria-expanded="false" aria-controls="compare-options-a" aria-autocomplete="list" autocomplete="off" placeholder="SIMD number, title or author" />
+            <ul id="compare-options-a" class="cmp-options" role="listbox" aria-label="Matching proposals for the first side" hidden></ul>
+          </div>
+          <button type="button" id="compare-swap" class="cmp-swap" aria-label="Swap the two proposals" title="Swap the two proposals">&#8644; Swap</button>
+          <div class="cmp-picker" data-side="b">
+            <label for="compare-input-b"><span class="cmp-side-chip">B</span> Second proposal</label>
+            <input id="compare-input-b" type="text" role="combobox" aria-expanded="false" aria-controls="compare-options-b" aria-autocomplete="list" autocomplete="off" placeholder="SIMD number, title or author" />
+            <ul id="compare-options-b" class="cmp-options" role="listbox" aria-label="Matching proposals for the second side" hidden></ul>
+          </div>
+        </div>
+        <p id="compare-status" class="cmp-status" role="status" aria-live="polite"></p>
+        <div id="compare-body" class="cmp-body"></div>
+      </section>
 
       <section id="changes" class="panel changes-panel" aria-labelledby="changes-heading" hidden>
         <div class="panel-sticky">
