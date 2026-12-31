@@ -1269,6 +1269,48 @@ function fitMapFrame() {
   markKeyOverHead();
 }
 
+/** Shows an edge fade and a chevron on whichever side of the control strip has more buttons. */
+function bindStripScroll() {
+  const strip = document.querySelector(".tools-strip");
+  const wrap = strip?.closest(".tools-strip-wrap");
+  if (!strip || !wrap) return;
+  const left = wrap.querySelector(".strip-scroll-left");
+  const right = wrap.querySelector(".strip-scroll-right");
+  const update = () => {
+    const overflowX = getComputedStyle(strip).overflowX;
+    const scrollable = overflowX === "auto" || overflowX === "scroll";
+    const max = scrollable ? strip.scrollWidth - strip.clientWidth : 0;
+    const canLeft = max > 2 && strip.scrollLeft > 2;
+    const canRight = max > 2 && strip.scrollLeft < max - 2;
+    wrap.classList.toggle("can-left", canLeft);
+    wrap.classList.toggle("can-right", canRight);
+    left.hidden = !canLeft;
+    right.hidden = !canRight;
+  };
+  const step = (dir) => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    strip.scrollBy({ left: dir * Math.max(80, strip.clientWidth * 0.7), behavior: reduced ? "auto" : "smooth" });
+  };
+  left.addEventListener("click", () => step(-1));
+  right.addEventListener("click", () => step(1));
+  strip.addEventListener("scroll", update, { passive: true });
+  window.addEventListener("resize", update);
+  // Keyboard focus on a partly hidden button brings it fully into view.
+  strip.addEventListener("focusin", (event) => {
+    const btn = event.target instanceof Element ? event.target.closest("button") : null;
+    if (!btn) return;
+    const b = btn.getBoundingClientRect();
+    const s = strip.getBoundingClientRect();
+    if (b.left < s.left + 28) strip.scrollLeft -= s.left + 36 - b.left;
+    else if (b.right > s.right - 28) strip.scrollLeft += b.right - (s.right - 36);
+    update();
+  });
+  if (typeof ResizeObserver === "function") new ResizeObserver(update).observe(strip);
+  update();
+  requestAnimationFrame(update);
+  if (document.fonts?.ready) document.fonts.ready.then(update);
+}
+
 function bindUi() {
   $("legend-toggle").addEventListener("click", () => {
     setLegendOpen($("legend-toggle").getAttribute("aria-expanded") !== "true");
@@ -2272,6 +2314,7 @@ async function main() {
   updateChangesBadge();
   bindUi();
   bindCompare();
+  bindStripScroll();
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   // The hint stays until the visitor closes it, and a closed hint stays closed on later visits.

@@ -18,6 +18,8 @@
     <meta property="og:image:type" content="image/jpeg" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The Solana Quantum Map galaxy, with each proposal drawn as a star" />
+    <meta name="twitter:image:alt" content="The Solana Quantum Map galaxy, with each proposal drawn as a star" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Solana Quantum Map" />
     <meta
@@ -52,6 +54,7 @@
             <kbd class="search-kbd" aria-hidden="true">/</kbd>
             <span id="search-note" class="search-note" role="status"></span>
           </label>
+          <div class="tools-strip-wrap">
           <div class="tools-strip" role="toolbar" aria-label="Map views and controls">
             <button type="button" id="quantum-btn" aria-pressed="false" title="Quantum constellation (Q)">Quantum</button>
             <button type="button" id="trail-btn" aria-pressed="false" title="Quantum trail (T)">Trail</button>
@@ -61,6 +64,9 @@
             <button type="button" id="storm-btn" class="storm-btn" title="Play Quantum Storm illustration">Storm</button>
             <button type="button" id="sound-btn" aria-pressed="false" title="Toggle ambient sound (M)">Sound off</button>
             <button type="button" id="clean-btn" aria-pressed="false" title="Hide interface (H)">Hide UI</button>
+          </div>
+          <button type="button" class="strip-scroll strip-scroll-left" aria-label="Show earlier controls" tabindex="-1" hidden><span aria-hidden="true">&#8249;</span></button>
+          <button type="button" class="strip-scroll strip-scroll-right" aria-label="Show more controls" tabindex="-1" hidden><span aria-hidden="true">&#8250;</span></button>
           </div>
         </div>
       </header>
