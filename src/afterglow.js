@@ -768,6 +768,7 @@ export function renderAfterglowBody({
   lastGoodAt = null,
   error = false,
   refreshing = false,
+  lastAttemptAt = 0,
   live = false,
   now = Date.now(),
   availableSimds = new Set(["0759", "0772", "0791"]),
@@ -779,6 +780,8 @@ export function renderAfterglowBody({
     ? '<p class="ag-test-banner"><strong>Test network (' + label + ")</strong> — activity here is separate from Solana mainnet.</p>"
     : "";
 
+  const btn = refreshButtonState({ loading: refreshing, lastAttemptAt, now });
+  const btnAttrs = (base) => 'type="button" class="' + base + '" data-ag-action="refresh" data-ag-cooldown="' + (btn.cooling ? "1" : "0") + '"' + (btn.disabled ? " disabled" : "");
   const fresh = freshnessState({ snapshot: snapshot && snapshot.ok ? snapshot : null, loading, error, live, now });
   let mainHtml = '<p class="ag-fresh ag-fresh-' + fresh.kind + '" data-ag-fresh="' + fresh.kind + '" data-ag-at="'
     + (snapshot?.ok ? String(snapshot.fetchedAt) : "") + '" data-ag-live="' + (live && !error ? "1" : "0") + '" role="status">'
@@ -792,7 +795,7 @@ export function renderAfterglowBody({
     const lastText = lastGoodAt
       ? "Last successful update: " + escapeHtml(formatUpdatedTime(lastGoodAt)) + "."
       : "Nothing has loaded yet in this visit.";
-    mainHtml += '<div class="ag-state ag-state-error" role="alert"><p class="ag-state-title">Data unavailable</p><p class="ag-state-sub">Could not reach Blueshift’s ' + label + " index or the public Solana RPC. " + lastText + '</p><button type="button" class="ag-retry-btn" data-ag-action="refresh">Retry now</button></div>';
+    mainHtml += '<div class="ag-state ag-state-error" role="alert"><p class="ag-state-title">Data unavailable</p><p class="ag-state-sub">Could not reach Blueshift’s ' + label + " index or the public Solana RPC. " + lastText + '</p><button ' + btnAttrs("ag-retry-btn") + '>' + (btn.cooling ? escapeHtml(btn.label) : "Retry now") + '</button></div>';
   } else {
     const apiOk = snapshot.api?.ok;
     const rpcOk = snapshot.rpc?.ok;
@@ -814,7 +817,7 @@ export function renderAfterglowBody({
     if (error) {
       mainHtml += '<div class="ag-stale" role="status"><p><strong>Couldn’t refresh.</strong> Showing the last good data'
         + (lastGoodAt ? " from " + escapeHtml(formatUpdatedTime(lastGoodAt)) : "")
-        + '.</p><button type="button" class="ag-retry-btn" data-ag-action="refresh">Retry now</button></div>';
+        + '.</p><button ' + btnAttrs("ag-retry-btn") + '>' + (btn.cooling ? escapeHtml(btn.label) : "Retry now") + '</button></div>';
     }
 
     if (!hasCheckpoint) {
@@ -935,7 +938,7 @@ export function renderAfterglowBody({
     const updatedLabel = formatUpdatedTime(snapshot.fetchedAt);
 
     mainHtml += '<section class="ag-section ag-sources"><div class="ag-sec-head"><h3>Where these numbers come from</h3>'
-      + '<button type="button" class="ag-refresh-btn" data-ag-action="refresh">' + (refreshing ? "Refreshing…" : "Refresh") + "</button></div>"
+      + '<button ' + btnAttrs("ag-refresh-btn") + '>' + escapeHtml(btn.label) + "</button></div>"
       + '<ul class="ag-source-list">'
       + '<li><i class="ag-dot ' + (apiOk ? "ag-dot-ok" : "ag-dot-warn") + '"></i><span><strong>Blueshift’s index:</strong> ' + apiSourceStatus + "</span></li>"
       + '<li><i class="ag-dot ' + (rpcOk ? "ag-dot-ok" : "ag-dot-warn") + '"></i><span><strong>Direct read from Solana:</strong> ' + escapeHtml(rpcSourceStatus) + "</span></li>"
@@ -1037,6 +1040,20 @@ export function freshnessState({ snapshot = null, loading = false, error = false
   }
   if (loading) return { kind: "checking", ageMs: 0, text: "Checking…" };
   return { kind: "unavailable", ageMs: 0, text: "Unavailable" };
+}
+
+export const REFRESH_COOLDOWN_MS = 2_000;
+
+/** Label and disabled state for the Refresh / Retry buttons, so a press is never silently ignored. */
+export function refreshButtonState({ loading = false, lastAttemptAt = 0, now = Date.now() } = {}) {
+  if (loading) return { disabled: true, label: "Refreshing…", cooling: false };
+  const since = lastAttemptAt ? now - lastAttemptAt : Infinity;
+  if (since < REFRESH_COOLDOWN_MS) {
+    const ago = Math.max(0, Math.floor(since / 1000));
+    const wait = Math.max(1, Math.ceil((REFRESH_COOLDOWN_MS - since) / 1000));
+    return { disabled: true, label: "Refreshed " + ago + "s ago, available in " + wait + "s", cooling: true };
+  }
+  return { disabled: false, label: "Refresh", cooling: false };
 }
 
 /** Builds the shareable address for the panel, keeping any other query settings except a star link. */

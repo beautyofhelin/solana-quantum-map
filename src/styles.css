@@ -2370,3 +2370,12 @@ body.list-mode #sky { visibility: hidden; }
   .ag-intro-toggle:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
   .ag-fresh { margin: 8px 0 4px; }
 }
+
+.ag-refresh-btn:disabled,
+.ag-retry-btn:disabled { opacity: 0.7; cursor: default; }
+.ag-refresh-btn[data-ag-cooldown="1"],
+.ag-retry-btn[data-ag-cooldown="1"] { white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* The cooldown label is long: let it drop under the heading instead of squeezing the heading. */
+.ag-sources .ag-sec-head { flex-wrap: wrap; }
+.ag-sources .ag-sec-head h3 { white-space: nowrap; }
+.ag-sources .ag-sec-head .ag-refresh-btn { margin-left: auto; }

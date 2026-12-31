@@ -16,7 +16,7 @@ import {
   summarizeChanges,
 } from "./view-helpers.js";
 import { buildDependencyMap, connectionDescription, declaredEdges, dependencyConnections, dependencySummary, renderDependencySvg } from "./dependency-map.js";
-import { REFRESH_INTERVAL_MS, SNAPSHOT_FRESH_MS, afterglowShareUrl, fetchClusterSnapshot, formatAge, readStoredSnapshot, renderAfterglowBody, storeSnapshot } from "./afterglow.js";
+import { REFRESH_INTERVAL_MS, SNAPSHOT_FRESH_MS, afterglowShareUrl, fetchClusterSnapshot, formatAge, readStoredSnapshot, refreshButtonState, renderAfterglowBody, storeSnapshot } from "./afterglow.js";
 
 const STATUS_SWATCH = {
   Idea: "#8d6a38",
@@ -1608,7 +1608,7 @@ function startAfterglowTimer() {
   stopAfterglowAgeTimer();
   state.afterglow.ageTimer = setInterval(() => {
     if (state.afterglow.open) tickAfterglowFreshness();
-  }, 1_000);
+  }, 250);
 }
 
 function syncAfterglowTabs() {
@@ -1649,6 +1649,7 @@ function renderAfterglowPanel() {
     lastGoodAt: entry.lastGoodAt,
     error: entry.error,
     refreshing: entry.loading,
+    lastAttemptAt: entry.lastAttemptAt,
     live: entry.live,
     availableSimds,
   });
@@ -1674,7 +1675,26 @@ function afterglowEntry(clusterId) {
 }
 
 /** Keeps “Cached Xs ago” honest while the panel stays open, without re-rendering or moving focus. */
+function tickAfterglowCooldown() {
+  const clusterId = activeAfterglowCluster();
+  const entry = state.afterglow.cache[clusterId];
+  if (!entry || state.afterglow.fixture) return;
+  const btn = refreshButtonState({ loading: entry.loading, lastAttemptAt: entry.lastAttemptAt });
+  for (const el of $("afterglow-body")?.querySelectorAll('button[data-ag-action="refresh"]') || []) {
+    const retry = el.classList.contains("ag-retry-btn");
+    const label = retry && !btn.cooling && !entry.loading ? "Retry now" : btn.label;
+    if (el.textContent !== label) el.textContent = label;
+    if (el.disabled !== btn.disabled) {
+      const hadFocus = document.activeElement === el;
+      el.disabled = btn.disabled;
+      if (hadFocus && btn.disabled) el.blur();
+    }
+    el.dataset.agCooldown = btn.cooling ? "1" : "0";
+  }
+}
+
 function tickAfterglowFreshness() {
+  tickAfterglowCooldown();
   const badge = $("afterglow-body")?.querySelector("[data-ag-fresh]");
   if (!badge || badge.dataset.agFresh !== "cached" && !(badge.dataset.agFresh === "live")) return;
   const at = Number(badge.dataset.agAt);
@@ -1706,6 +1726,7 @@ function refreshAfterglow({ force = false } = {}) {
     if (state.afterglow.open && activeAfterglowCluster() === clusterId) renderAfterglowPanel();
     return Promise.resolve();
   }
+  // Inside the 2 s cooldown the buttons are disabled and show when Refresh is available again.
   if (force && entry.lastAttemptAt && sinceAttempt < 2_000) return Promise.resolve();
   entry.lastAttemptAt = Date.now();
   entry.loading = true;

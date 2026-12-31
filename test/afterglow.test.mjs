@@ -425,6 +425,7 @@ test("round 2: validators endpoint failure does not drop the summary", async () 
 // Night round: endpoint rotation, backoff, deduplication, caching and honest freshness.
 import {
   freshnessState,
+  refreshButtonState,
   readStoredSnapshot,
   resetRpcState,
   rpcHealthSnapshot,
@@ -522,4 +523,20 @@ test("night: freshness says live, cached Xs ago, unavailable or checking", () =>
   const html = renderAfterglowBody({ clusterId: "mainnet", snapshot: { ok: true, fetchedAt: now - 42_000, api: { ok: true, summary: okSummary, checkpoints: [], pending: [], validators: [] }, rpc: { ok: false } }, now });
   assert.match(html, /Cached 42s ago/);
   assert.match(html, /Public RPC unavailable right now \(Publicnode, Tatum, Pocket Network tried\)/);
+});
+
+test("refresh cooldown: the button says when it is available again instead of ignoring a press", () => {
+  const now = 5_000_000;
+  assert.deepEqual(refreshButtonState({ now }), { disabled: false, label: "Refresh", cooling: false });
+  assert.equal(refreshButtonState({ loading: true, lastAttemptAt: now, now }).label, "Refreshing…");
+  const cooling = refreshButtonState({ lastAttemptAt: now - 500, now });
+  assert.equal(cooling.disabled, true);
+  assert.equal(cooling.label, "Refreshed 0s ago, available in 2s");
+  assert.equal(refreshButtonState({ lastAttemptAt: now - 1_500, now }).label, "Refreshed 1s ago, available in 1s");
+  assert.equal(refreshButtonState({ lastAttemptAt: now - 2_000, now }).disabled, false);
+  const snap = { ok: true, fetchedAt: now, api: { ok: true, summary: okSummary, checkpoints: [], pending: [], validators: [] }, rpc: { ok: false } };
+  const html = renderAfterglowBody({ clusterId: "mainnet", snapshot: snap, lastAttemptAt: Date.now() - 300 });
+  assert.match(html, /class="ag-refresh-btn" data-ag-action="refresh" data-ag-cooldown="1" disabled>Refreshed 0s ago, available in 2s</);
+  const ready = renderAfterglowBody({ clusterId: "mainnet", snapshot: snap, lastAttemptAt: Date.now() - 5_000 });
+  assert.match(ready, /data-ag-cooldown="0">Refresh</);
 });
