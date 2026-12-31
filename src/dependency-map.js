@@ -142,23 +142,97 @@ const ROW_LABEL = {
   "2": "Two steps on",
 };
 
+/** True when a straight segment enters the interior of a box. Touching its edge is allowed. */
+export function segmentHitsBox(x1, y1, x2, y2, box, margin = 0) {
+  const eps = 0.001;
+  const left = box.x - margin + eps, right = box.x + box.w + margin - eps;
+  const top = box.y - margin + eps, bottom = box.y + box.h + margin - eps;
+  let enter = 0, leave = 1;
+  const dx = x2 - x1, dy = y2 - y1;
+  for (const [p, q] of [[-dx, x1 - left], [dx, right - x1], [-dy, y1 - top], [dy, bottom - y1]]) {
+    if (p === 0) {
+      if (q < 0) return false;
+    } else {
+      const t = q / p;
+      if (p < 0) {
+        if (t > leave) return false;
+        if (t > enter) enter = t;
+      } else {
+        if (t < enter) return false;
+        if (t < leave) leave = t;
+      }
+    }
+  }
+  return enter <= leave;
+}
+
+function simplify(points) {
+  const out = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (last && last[0] === p[0] && last[1] === p[1]) continue;
+    if (out.length >= 2) {
+      const prev = out[out.length - 2];
+      if ((prev[0] === last[0] && last[0] === p[0]) || (prev[1] === last[1] && last[1] === p[1])) {
+        out[out.length - 1] = p;
+        continue;
+      }
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+/** Small rounded corners between horizontal and vertical runs. */
+export function dependencyPath(points) {
+  if (!points.length) return "";
+  let d = "M" + points[0][0] + " " + points[0][1];
+  for (let i = 1; i < points.length - 1; i++) {
+    const [px, py] = points[i - 1];
+    const [x, y] = points[i];
+    const [nx, ny] = points[i + 1];
+    const before = Math.abs(x - px) + Math.abs(y - py);
+    const after = Math.abs(nx - x) + Math.abs(ny - y);
+    const r = Math.min(4, before / 2, after / 2);
+    const ax = x + Math.sign(px - x) * r, ay = y + Math.sign(py - y) * r;
+    const bx = x + Math.sign(nx - x) * r, by = y + Math.sign(ny - y) * r;
+    d += " L" + ax + " " + ay + " Q" + x + " " + y + " " + bx + " " + by;
+  }
+  const last = points[points.length - 1];
+  if (points.length > 1) d += " L" + last[0] + " " + last[1];
+  return d;
+}
+
+function labelWidth(text) {
+  // Conservative width for the uppercase 10px section label.
+  let width = 0;
+  for (const ch of text.toUpperCase()) {
+    if (ch === " ") width += 4;
+    else if ("MW".includes(ch)) width += 10.5;
+    else if ("I·.,".includes(ch)) width += 4.5;
+    else width += 8;
+  }
+  return Math.ceil(width + 4);
+}
+
 /**
  * Lay out the map in rows (older foundations at the top) for a given pixel width.
+ * Edges run along horizontal channels and vertical gaps, never through boxes.
  * Returns plain geometry so it can be tested without a browser.
  */
-export function layoutDependencyMap(map, width, { maxPerLevel = 9 } = {}) {
+export function layoutDependencyMap(map, width, { maxPerLevel = 9, expanded = [] } = {}) {
   const W = Math.max(240, Math.floor(width));
-  const gap = 8;
+  const outer = W >= 500 ? 12 : 9;
+  const gap = W >= 500 ? 14 : 12;
   const nodeH = 50;
-  const labelH = 16;
-  const rowGap = 26;
-  const perRow = Math.max(1, Math.min(3, Math.floor((W + gap) / (112 + gap))));
-  const nodeW = Math.floor((W - gap * (perRow - 1)) / perRow);
+  const available = W - outer * 2;
+  const perRow = Math.max(1, Math.min(3, Math.floor((W + 8) / 120)));
+  const nodeW = Math.floor((available - gap * (perRow - 1)) / perRow);
   const levels = [...new Set(map.nodes.map((n) => n.level))].sort((a, b) => a - b);
+  const open = new Set([...expanded].map(Number));
   const placed = new Map();
   const order = new Map();
   const neighbours = (id) => map.edges.filter((e) => e.from === id || e.to === id).map((e) => (e.from === id ? e.to : e.from));
-  // Place the nearest rows first, then order the outer rows under their parents to cut crossings.
   const byDistance = [...levels].sort((a, b) => Math.abs(a) - Math.abs(b) || a - b);
   const sortedRows = new Map();
   for (const lvl of byDistance) {
@@ -171,62 +245,202 @@ export function layoutDependencyMap(map, width, { maxPerLevel = 9 } = {}) {
     all.forEach((n, i) => order.set(n.id, i));
     sortedRows.set(lvl, all);
   }
+
   const rows = [];
-  let y = 0;
+  const bands = [];
+  const addBand = (type, h, level) => {
+    const prev = bands[bands.length - 1];
+    let space = 2;
+    if (prev) {
+      if (prev.type === "label") space = 9;
+      else if (type === "label") space = 13;
+      else if (type === "chip" || prev.type === "chip") space = 14;
+      else space = 16;
+    }
+    const y = prev ? prev.y + prev.h + space : space;
+    const band = { type, y, h, level, obstacles: [], index: bands.length };
+    bands.push(band);
+    return band;
+  };
+
   for (const lvl of levels) {
     const all = sortedRows.get(lvl);
-    const shown = all.slice(0, maxPerLevel);
+    const expandable = all.length > maxPerLevel;
+    const isOpen = expandable && open.has(lvl);
+    const shown = isOpen ? all : all.slice(0, maxPerLevel);
     const hidden = all.length - shown.length;
-    rows.push({ level: lvl, label: ROW_LABEL[String(lvl)] || "", y, hidden, total: all.length });
-    y += labelH;
+    const label = ROW_LABEL[String(lvl)] || "";
+    const text = label + (all.length > 1 ? " · " + all.length : "");
+    const labelBand = addBand("label", 14, lvl);
+    const row = { level: lvl, label, text, y: labelBand.y, hidden, total: all.length, expanded: isOpen, chip: null };
+    labelBand.obstacles.push({ x: outer, y: labelBand.y, w: Math.min(available, labelWidth(text)), h: 14 });
+    rows.push(row);
+
     const lines = Math.ceil(shown.length / perRow);
     for (let line = 0; line < lines; line++) {
+      const band = addBand("nodes", nodeH, lvl);
       const slice = shown.slice(line * perRow, line * perRow + perRow);
-      const lineW = slice.length * nodeW + (slice.length - 1) * gap;
-      const x0 = Math.round((W - lineW) / 2);
+      const gridW = perRow * nodeW + (perRow - 1) * gap;
+      const gridX = Math.round((W - gridW) / 2);
+      const x0 = (perRow - slice.length) % 2 === 0
+        ? gridX + ((perRow - slice.length) / 2) * (nodeW + gap)
+        : Math.round((W - (slice.length * nodeW + (slice.length - 1) * gap)) / 2);
       slice.forEach((node, i) => {
-        placed.set(node.id, { ...node, x: x0 + i * (nodeW + gap), y, w: nodeW, h: nodeH });
+        const n = { ...node, x: x0 + i * (nodeW + gap), y: band.y, w: nodeW, h: nodeH, band: band.index };
+        placed.set(node.id, n);
+        band.obstacles.push(n);
       });
-      y += nodeH + (line < lines - 1 ? gap : 0);
     }
-    if (hidden) y += 16;
-    y += rowGap;
+    if (expandable) {
+      const band = addBand("chip", 34, lvl);
+      const chipW = Math.min(150, available);
+      row.chip = { x: Math.round((W - chipW) / 2), y: band.y, w: chipW, h: band.h, level: lvl };
+      band.obstacles.push(row.chip);
+    }
   }
-  const height = Math.max(0, y - rowGap + 4);
-  const edges = map.edges
-    .filter((e) => placed.has(e.from) && placed.has(e.to))
-    .map((e) => {
-      const a = placed.get(e.from);
-      const b = placed.get(e.to);
-      // Foundations sit above, so the line leaves the top of "from" toward the bottom of "to".
-      const upper = a.y < b.y ? a : b;
-      const lower = a.y < b.y ? b : a;
-      return { ...e, x1: upper.x + upper.w / 2, y1: upper.y + upper.h, x2: lower.x + lower.w / 2, y2: lower.y };
-    });
-  return { width: W, height, nodeW, nodeH, perRow, nodes: [...placed.values()], rows, edges };
+
+  const last = bands[bands.length - 1];
+  const height = last ? last.y + last.h + 4 : 0;
+  // Channel k sits above band k; the final channel sits below the last band.
+  const channels = bands.map((band, k) => {
+    if (k === 0) return Math.max(0, band.y / 2);
+    const prev = bands[k - 1];
+    return (prev.y + prev.h + band.y) / 2;
+  });
+  channels.push(last ? last.y + last.h + 2 : 0);
+
+  const baseTracks = new Set([outer / 2, W - outer / 2]);
+  for (const band of bands) {
+    if (band.type !== "nodes") continue;
+    for (let i = 0; i < band.obstacles.length - 1; i++) {
+      const a = band.obstacles[i], b = band.obstacles[i + 1];
+      baseTracks.add((a.x + a.w + b.x) / 2);
+    }
+  }
+  const clear = (bandIndex, x) => x >= 1 && x <= W - 1
+    && !bands[bandIndex].obstacles.some((b) => x > b.x - 2 && x < b.x + b.w + 2);
+
+  const visibleEdges = map.edges.filter((e) => placed.has(e.from) && placed.has(e.to));
+  const routed = new Map();
+  const used = new Set();
+  const distanceOf = (e) => Math.abs(placed.get(e.from).band - placed.get(e.to).band);
+  const routingOrder = visibleEdges.map((e, index) => ({ e, index }))
+    .sort((p, q) => distanceOf(p.e) - distanceOf(q.e) || p.index - q.index);
+
+  for (const { e, index } of routingOrder) {
+    const a = placed.get(e.from), b = placed.get(e.to);
+    const upper = a.y < b.y ? a : b;
+    const lower = a.y < b.y ? b : a;
+    const sx = upper.x + upper.w / 2, sy = upper.y + upper.h;
+    const tx = lower.x + lower.w / 2, ty = lower.y;
+    const start = upper.band + 1, end = lower.band;
+    const xs = [...new Set([...baseTracks, sx, tx])].sort((p, q) => p - q);
+    const si = xs.indexOf(sx), ti = xs.indexOf(tx);
+
+    // Each state records the preceding state instead of copying the whole path.
+    const empty = () => Array.from({ length: xs.length }, () => [null, null]);
+    let current = empty();
+    current[si][0] = { cost: 0, point: [sx, channels[start]], prev: { point: [sx, sy], prev: null } };
+    const relax = (slot, dir, cost, point, prev) => {
+      if (!slot[dir] || cost < slot[dir].cost - 1e-9) slot[dir] = { cost, point, prev };
+    };
+    const bend = 22;
+    for (let c = start; c <= end; c++) {
+      for (let i = 0; i < xs.length; i++) {
+        const from = current[i][0];
+        if (!from) continue;
+        for (let j = 0; j < xs.length; j++) {
+          if (i === j) continue;
+          if (c === end ? j !== ti : !clear(c, xs[j])) continue;
+          const distance = Math.abs(xs[j] - xs[i]);
+          let cost = from.cost + distance * 0.55 + bend;
+          if (used.has(e.kind + ":h:" + c + ":" + Math.min(xs[i], xs[j]))) cost -= Math.min(10, distance * 0.08);
+          relax(current[j], 1, cost, [xs[j], channels[c]], from);
+        }
+      }
+      if (c === end) break;
+      const next = empty();
+      for (let j = 0; j < xs.length; j++) {
+        if (!clear(c, xs[j])) continue;
+        const distance = channels[c + 1] - channels[c];
+        const shared = used.has(e.kind + ":v:" + c + ":" + xs[j]);
+        const costMove = distance * (shared ? 0.7 : 1);
+        for (let dir = 0; dir < 2; dir++) {
+          const from = current[j][dir];
+          if (from) relax(next[j], 0, from.cost + costMove + (dir === 1 ? bend : 0), [xs[j], channels[c + 1]], from);
+        }
+      }
+      current = next;
+    }
+    const candidates = current[ti]
+      .map((s, dir) => s && { s, cost: s.cost + (dir === 1 ? bend : 0) })
+      .filter(Boolean)
+      .sort((p, q) => p.cost - q.cost);
+    if (!candidates.length) throw new Error("No clear route between " + e.from + " and " + e.to);
+    const raw = [[tx, ty]];
+    for (let s = candidates[0].s; s; s = s.prev) raw.push(s.point);
+    raw.reverse();
+    const points = simplify(raw);
+    for (let i = 0; i < points.length - 1; i++) {
+      const [x1, y1] = points[i], [x2, y2] = points[i + 1];
+      if (x1 === x2) {
+        for (let c = start; c < end; c++) {
+          if (y1 <= channels[c] && y2 >= channels[c + 1]) used.add(e.kind + ":v:" + c + ":" + x1);
+        }
+      } else {
+        used.add(e.kind + ":h:" + channels.indexOf(y1) + ":" + Math.min(x1, x2));
+      }
+    }
+    routed.set(index, { ...e, x1: sx, y1: sy, x2: tx, y2: ty, points, d: dependencyPath(points) });
+  }
+
+  return {
+    width: W, height, nodeW, nodeH, perRow,
+    nodes: [...placed.values()], rows,
+    edges: visibleEdges.map((e, i) => routed.get(i)),
+    obstacles: bands.flatMap((b) => b.obstacles.map((o) => ({ x: o.x, y: o.y, w: o.w, h: o.h, type: b.type, id: o.id }))),
+  };
 }
 
 /** SVG markup for the map. Status colours come from the legend swatches. */
-export function renderDependencySvg(map, width, swatch = {}) {
-  const L = layoutDependencyMap(map, width);
+export function renderDependencySvg(map, width, swatch = {}, options = {}) {
+  const L = layoutDependencyMap(map, width, options);
   const chars = Math.max(8, Math.floor((L.nodeW - 18) / 6.1));
-  const edgeSvg = L.edges.map((e) => {
-    const mid = (e.y1 + e.y2) / 2;
-    return `<path class="dep-edge dep-${escapeHtml(e.kind)}" data-from="${escapeHtml(e.from)}" data-to="${escapeHtml(e.to)}" d="M${e.x1} ${e.y1} C${e.x1} ${mid} ${e.x2} ${mid} ${e.x2} ${e.y2}" />`;
-  }).join("");
-  const rowSvg = L.rows.map((r) => {
-    return `<text class="dep-row" x="0" y="${r.y + 11}">${escapeHtml(r.label)}${r.total > 1 ? " · " + r.total : ""}${r.hidden ? " (first " + (r.total - r.hidden) + " shown)" : ""}</text>`;
-  }).join("");
-  const nodeSvg = L.nodes.map((n) => {
+  const edgeSvg = L.edges.map((e) =>
+    '<path class="dep-edge dep-' + escapeHtml(e.kind) + '" data-from="' + escapeHtml(e.from) + '" data-to="' + escapeHtml(e.to) + '" d="' + e.d + '" />'
+  ).join("");
+  const inset = L.width >= 500 ? 12 : 9;
+  const rowSvg = L.rows.map((r) =>
+    '<text class="dep-row" x="' + inset + '" y="' + (r.y + 11) + '">' + escapeHtml(r.text) + '</text>'
+  ).join("");
+
+  const renderNode = (n) => {
     const color = swatch[n.status] || "#8a8174";
     const label = nodeLabel(n.id);
     const titleLines = n.present ? wrapTitle(n.title, chars) : ["Not in this snapshot"];
-    const full = `${label}${n.title ? ": " + n.title : ""} · ${n.status}`;
+    const full = label + (n.title ? ": " + n.title : "") + " · " + n.status;
     const attrs = n.present && n.level !== 0
-      ? `role="button" tabindex="0" data-related="${escapeHtml(n.id)}" aria-label="Open ${escapeHtml(full)}"`
-      : `aria-label="${escapeHtml(full)}"`;
+      ? 'role="button" tabindex="0" data-related="' + escapeHtml(n.id) + '" aria-label="Open ' + escapeHtml(full) + '"'
+      : 'aria-label="' + escapeHtml(full) + '"';
     const cls = "dep-node" + (n.level === 0 ? " dep-self" : "") + (n.present ? "" : " dep-missing");
-    return `<g class="${cls}" ${attrs} transform="translate(${n.x} ${n.y})"><title>${escapeHtml(full)}</title><rect width="${n.w}" height="${n.h}" rx="5" /><rect class="dep-swatch" x="0" y="0" width="4" height="${n.h}" rx="2" fill="${escapeHtml(color)}" /><text class="dep-id" x="11" y="15">${escapeHtml(label)}</text>${titleLines.map((line, i) => `<text class="dep-title" x="11" y="${30 + i * 13}">${escapeHtml(line)}</text>`).join("")}</g>`;
+    return '<g class="' + cls + '" ' + attrs + ' data-dep-node="' + escapeHtml(n.id) + '" data-level="' + n.level + '" transform="translate(' + n.x + ' ' + n.y + ')">'
+      + '<title>' + escapeHtml(full) + '</title><rect width="' + n.w + '" height="' + n.h + '" rx="5" />'
+      + '<rect class="dep-swatch" x="0" y="0" width="4" height="' + n.h + '" rx="2" fill="' + escapeHtml(color) + '" />'
+      + '<text class="dep-id" x="11" y="15">' + escapeHtml(label) + '</text>'
+      + titleLines.map((line, i) => '<text class="dep-title" x="11" y="' + (30 + i * 13) + '">' + escapeHtml(line) + '</text>').join("")
+      + '</g>';
+  };
+  const content = L.rows.map((r) => {
+    const nodes = L.nodes.filter((n) => n.level === r.level).map(renderNode).join("");
+    if (!r.chip) return nodes;
+    const c = r.chip;
+    const text = r.expanded ? "Show fewer" : "+" + r.hidden + " more";
+    const aria = r.expanded ? "Show fewer documents in " + r.label : "Show " + plural(r.hidden, "more document") + " in " + r.label;
+    return nodes + '<g class="dep-more" role="button" tabindex="0" data-dep-toggle="' + r.level + '" aria-expanded="' + r.expanded
+      + '" aria-controls="card-deps-map" aria-label="' + escapeHtml(aria) + '" transform="translate(' + c.x + ' ' + c.y + ')">'
+      + '<rect width="' + c.w + '" height="' + c.h + '" rx="17" />'
+      + '<text x="' + (c.w / 2) + '" y="21" text-anchor="middle">' + escapeHtml(text) + '</text></g>';
   }).join("");
-  return `<svg class="dep-svg" viewBox="0 0 ${L.width} ${L.height}" width="${L.width}" height="${L.height}" role="group" aria-label="Declared dependency map">${edgeSvg}${rowSvg}${nodeSvg}</svg>`;
+  return '<svg class="dep-svg" viewBox="0 0 ' + L.width + ' ' + L.height + '" width="' + L.width + '" height="' + L.height
+    + '" role="group" aria-label="Declared dependency map">' + edgeSvg + rowSvg + content + '</svg>';
 }

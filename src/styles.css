@@ -123,7 +123,7 @@ button, .search input {
   padding: 8px 12px;
 }
 
-button, .dep-node[data-related] { cursor: pointer; }
+button, .dep-node[data-related], .dep-more { cursor: pointer; }
 button:focus-visible, input:focus-visible, a:focus-visible {
   outline: 2px solid var(--brass);
   outline-offset: 2px;
@@ -2269,7 +2269,7 @@ body.list-mode #sky { visibility: hidden; }
 .dep-map[hidden], .dep-key[hidden] { display: none; }
 .dep-svg { display: block; max-width: 100%; height: auto; overflow: visible; }
 .dep-row { fill: var(--muted); font: 600 10px "Source Sans 3", sans-serif; letter-spacing: 0.05em; text-transform: uppercase; }
-.dep-edge { fill: none; stroke: #8b7a5c; stroke-width: 1.3; opacity: 0.5; transition: stroke 120ms, opacity 120ms; }
+.dep-edge { fill: none; stroke: #9b8865; stroke-width: 1.3; stroke-linejoin: round; pointer-events: none; opacity: 0.65; transition: stroke 120ms, opacity 120ms; }
 .dep-extends { stroke-dasharray: 5 4; }
 .dep-supersedes { stroke-dasharray: 1.5 3.5; stroke-linecap: round; stroke: #c98a6b; stroke-width: 1.8; }
 .dep-edge.dep-lit { stroke: #f0d7a8; opacity: 1; stroke-width: 2.2; }
@@ -2289,3 +2289,8 @@ body.list-mode #sky { visibility: hidden; }
 .dep-key .k-ext { border-top-style: dashed; }
 .dep-key .k-sup { border-top: 2px dotted #c98a6b; }
 .dep-key-note { flex-basis: 100%; }
+.dep-more { outline: none; touch-action: manipulation; }
+.dep-more rect { fill: #211b14; stroke: #8b7450; stroke-width: 1; stroke-dasharray: 4 3; }
+.dep-more text { fill: #f0d7a8; font: 600 12px "Source Sans 3", sans-serif; pointer-events: none; }
+.dep-more:hover rect, .dep-more:focus-visible rect { fill: #33291d; stroke: #f0d7a8; stroke-width: 2; stroke-dasharray: none; }
+.dep-node, .dep-more { -webkit-tap-highlight-color: transparent; }

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { buildDependencyMap, declaredEdges, dependencySummary, layoutDependencyMap, renderDependencySvg, wrapTitle } from "../src/dependency-map.js";
+import { buildDependencyMap, declaredEdges, dependencySummary, layoutDependencyMap, renderDependencySvg, segmentHitsBox, wrapTitle } from "../src/dependency-map.js";
 
 const { proposals } = JSON.parse(readFileSync(new URL("../public/data/galaxy.json", import.meta.url), "utf8"));
 
@@ -80,4 +80,63 @@ test("rendered markup escapes titles", () => {
   assert.ok(!svg.includes("<b>"));
   assert.ok(svg.includes("b &amp; c"));
   assert.ok(svg.includes('data-related="0002"'));
+});
+
+
+test("expanded rows reveal every document and every drawn link between visible levels", () => {
+  const map = buildDependencyMap(proposals, "0674");
+  const closed = layoutDependencyMap(map, 400);
+  const row = closed.rows.find((r) => r.level === -2);
+  assert.equal(row.hidden, 2);
+  assert.ok(row.chip);
+  assert.match(renderDependencySvg(map, 400), /data-dep-toggle="-2" aria-expanded="false"/);
+  const opened = layoutDependencyMap(map, 400, { expanded: [-2] });
+  assert.equal(opened.nodes.length, map.nodes.length);
+  assert.equal(opened.edges.length, map.edges.length);
+  assert.match(renderDependencySvg(map, 400, {}, { expanded: [-2] }), /aria-expanded="true"/);
+
+  // Future data may expand several levels, including the side that builds on a proposal.
+  const many = [{ id: "0001", title: "Center", declared: [] }];
+  for (let i = 2; i <= 15; i++) {
+    const id = String(i).padStart(4, "0");
+    many.push({ id, title: id, declared: [{ id: "0001", kind: "depends-on" }] });
+    many[0].declared.push({ id: String(i + 100).padStart(4, "0"), kind: "depends-on" });
+  }
+  const synthetic = buildDependencyMap(many, "0001");
+  const full = layoutDependencyMap(synthetic, 300, { expanded: [-1, 1] });
+  assert.deepEqual(new Set(full.nodes.map((n) => n.id)), new Set(synthetic.nodes.map((n) => n.id)));
+});
+
+test("routed edges avoid boxes, section labels and expansion controls before and after expanding", () => {
+  const edges = declaredEdges(proposals);
+  let checked = 0;
+  for (const width of [240, 300, 330, 360, 400, 637, 738]) {
+    for (const p of proposals) {
+      const map = buildDependencyMap(proposals, p.id, { edges });
+      if (map.nodes.length < 2) continue;
+      const variants = [layoutDependencyMap(map, width, { expanded: [-2, -1, 1, 2] })];
+      if (p.id === "0674") variants.push(layoutDependencyMap(map, width));
+      for (const L of variants) {
+        const nodes = new Map(L.nodes.map((n) => [n.id, n]));
+        if (L === variants[0]) assert.equal(L.nodes.length, map.nodes.length);
+        for (const e of L.edges) {
+          const first = e.points[0], last = e.points[e.points.length - 1];
+          assert.deepEqual(first, [e.x1, e.y1]);
+          assert.deepEqual(last, [e.x2, e.y2]);
+          assert.ok(nodes.has(e.from) && nodes.has(e.to));
+          for (let i = 0; i < e.points.length - 1; i++) {
+            const [x1, y1] = e.points[i], [x2, y2] = e.points[i + 1];
+            assert.ok(x1 === x2 || y1 === y2, "orthogonal segment");
+            assert.ok(x1 >= 0 && x1 <= L.width && x2 >= 0 && x2 <= L.width);
+            for (const o of L.obstacles) {
+              if (o.type === "nodes" && (o.id === e.from || o.id === e.to)) continue;
+              assert.ok(!segmentHitsBox(x1, y1, x2, y2, o), p.id + " at " + width + ": " + e.from + " -> " + e.to + " crosses " + o.type + " " + (o.id || ""));
+            }
+          }
+          checked++;
+        }
+      }
+    }
+  }
+  assert.ok(checked > 0);
 });

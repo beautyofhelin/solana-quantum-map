@@ -266,8 +266,13 @@ function openCard(id) {
   state.score.play(proposal);
 }
 
-function renderDependencies(proposal) {
+function renderDependencies(proposal, { preserve = false } = {}) {
   if (!state.depEdges) state.depEdges = declaredEdges(state.data.proposals);
+  if (!preserve || state.depProposal !== proposal.id) {
+    state.depExpanded = new Set();
+    $("card-deps-status").textContent = "";
+  }
+  state.depProposal = proposal.id;
   const map = buildDependencyMap(state.data.proposals, proposal.id, { edges: state.depEdges });
   const linked = map.nodes.length > 1;
   $("card-deps-summary").textContent = dependencySummary(map);
@@ -275,13 +280,49 @@ function renderDependencies(proposal) {
   const box = $("card-deps-map");
   box.hidden = !linked;
   if (!linked) { box.innerHTML = ""; state.depWidth = 0; return; }
+  const active = document.activeElement;
+  const hadFocus = preserve && active && box.contains(active);
+  const focusToggle = hadFocus ? active.getAttribute("data-dep-toggle") : null;
+  const focusNode = hadFocus ? active.getAttribute("data-related") : null;
   const width = Math.floor(box.clientWidth || $("card").clientWidth - 28);
   state.depWidth = width;
-  box.innerHTML = renderDependencySvg(map, width, STATUS_SWATCH);
+  box.innerHTML = renderDependencySvg(map, width, STATUS_SWATCH, { expanded: state.depExpanded });
+  let restore = null;
+  if (focusToggle !== null) restore = [...box.querySelectorAll("[data-dep-toggle]")].find((el) => el.dataset.depToggle === focusToggle);
+  if (focusNode !== null) restore = [...box.querySelectorAll(".dep-node[data-related]")].find((el) => el.dataset.related === focusNode);
+  restore?.focus({ preventScroll: true });
+}
+
+function toggleDependencyRow(level) {
+  const proposal = state.data?.proposals.find((item) => item.id === state.selected);
+  if (!proposal || !state.depExpanded) return;
+  const card = $("card");
+  const scroll = card.scrollTop;
+  const expanding = !state.depExpanded.has(level);
+  if (expanding) state.depExpanded.add(level);
+  else state.depExpanded.delete(level);
+  renderDependencies(proposal, { preserve: true });
+  card.scrollTop = scroll;
+  const box = $("card-deps-map");
+  const rowNodes = [...box.querySelectorAll(".dep-node")].filter((el) => Number(el.dataset.level) === level);
+  let target = [...box.querySelectorAll("[data-dep-toggle]")].find((el) => Number(el.dataset.depToggle) === level);
+  if (expanding) {
+    const firstNew = rowNodes.slice(9).find((el) => el.hasAttribute("data-related"));
+    if (firstNew) target = firstNew;
+  }
+  target?.focus({ preventScroll: true });
+  if (target) {
+    const cr = card.getBoundingClientRect();
+    const tr = target.getBoundingClientRect();
+    if (tr.top < cr.top + 4 || tr.bottom > cr.bottom - 4) target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+  $("card-deps-status").textContent = expanding
+    ? "Expanded. Showing all " + rowNodes.length + " documents in this row."
+    : "Row collapsed. Showing the first " + rowNodes.length + " documents.";
 }
 
 function lightDependency(node, on) {
-  const id = node?.dataset?.related;
+  const id = node?.dataset?.depNode;
   if (!id) return;
   for (const path of $("card-deps-map").querySelectorAll(".dep-edge")) {
     if (path.dataset.from === id || path.dataset.to === id) path.classList.toggle("dep-lit", on);
@@ -1239,10 +1280,19 @@ function bindUi() {
     setTimeout(() => { btn.textContent = "Copy link to this star"; }, 1400);
   });
   $("card").addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-dep-toggle]");
+    if (toggle) { toggleDependencyRow(Number(toggle.dataset.depToggle)); return; }
     const button = event.target.closest("button[data-related], .dep-node[data-related]");
     if (button && state.data.proposals.some((item) => item.id === button.dataset.related)) openCard(button.dataset.related);
   });
   $("card").addEventListener("keydown", (event) => {
+    const toggle = event.target.closest?.("[data-dep-toggle]");
+    if (toggle && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) toggleDependencyRow(Number(toggle.dataset.depToggle));
+      return;
+    }
     const node = event.target.closest?.(".dep-node[data-related]");
     if (!node || (event.key !== "Enter" && event.key !== " ")) return;
     event.preventDefault();
@@ -1257,7 +1307,7 @@ function bindUi() {
     const width = Math.floor($("card-deps-map").clientWidth);
     if (width && Math.abs(width - (state.depWidth || 0)) > 2) {
       const proposal = state.data.proposals.find((item) => item.id === state.selected);
-      if (proposal) renderDependencies(proposal);
+      if (proposal) renderDependencies(proposal, { preserve: true });
     }
   });
   $("changes-btn").addEventListener("click", () => setChanges($("changes").hidden));
