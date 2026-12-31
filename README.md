@@ -30,6 +30,8 @@ Nearby proposals that mention lattices, cryptography, or larger transactions wer
 
 The legend shows how many proposals sit under each status. Each star card also lists that proposal’s recorded history from the same data: when it was added, each status change, and a link to the commit or pull request.
 
+Each card also draws a dependency map: the documents it builds on and the documents that build on it, up to two steps in each direction. It uses only declared links (depends on, extends, replaces), never text mentions, so you can trace, for example, which proposals stack on Alpenglow. Select any box in the map to jump to that proposal.
+
 ## Afterglow panel
 
 **Afterglow** is an optional add-on published by Blueshift. Validators that join it add a quantum-safe (Falcon-512) signature to regular checkpoints of Solana’s history. The **Afterglow** button, next to Quantum trail, opens a panel that shows the current state of that system. The panel can be linked directly with [?panel=afterglow](https://beautyofhelin.github.io/solana-quantum-map/?panel=afterglow), and the **Copy link to this panel** button copies that address.

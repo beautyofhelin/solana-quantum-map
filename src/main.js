@@ -15,6 +15,7 @@ import {
   statusKey,
   summarizeChanges,
 } from "./view-helpers.js";
+import { buildDependencyMap, declaredEdges, dependencySummary, renderDependencySvg } from "./dependency-map.js";
 import { REFRESH_INTERVAL_MS, afterglowShareUrl, fetchClusterSnapshot, renderAfterglowBody } from "./afterglow.js";
 
 const STATUS_SWATCH = {
@@ -255,12 +256,36 @@ function openCard(id) {
   $("card-trail").hidden = !trail;
   $("card-trail-notes").innerHTML = trail ? trailNotes(trail, proposal) : "";
   renderHistory(proposal);
+  renderDependencies(proposal);
+  $("card").scrollTop = 0;
   const sourceUrl = safeGithubUrl(proposal.sourceUrl);
   $("card-link").href = sourceUrl || "#";
   $("card-link").hidden = !sourceUrl;
   state.galaxy?.focus(id);
   state.galaxy?.showLinks(id, [...declared, ...stated, ...mentions]);
   state.score.play(proposal);
+}
+
+function renderDependencies(proposal) {
+  if (!state.depEdges) state.depEdges = declaredEdges(state.data.proposals);
+  const map = buildDependencyMap(state.data.proposals, proposal.id, { edges: state.depEdges });
+  const linked = map.nodes.length > 1;
+  $("card-deps-summary").textContent = dependencySummary(map);
+  $("card-deps-key").hidden = !linked;
+  const box = $("card-deps-map");
+  box.hidden = !linked;
+  if (!linked) { box.innerHTML = ""; state.depWidth = 0; return; }
+  const width = Math.floor(box.clientWidth || $("card").clientWidth - 28);
+  state.depWidth = width;
+  box.innerHTML = renderDependencySvg(map, width, STATUS_SWATCH);
+}
+
+function lightDependency(node, on) {
+  const id = node?.dataset?.related;
+  if (!id) return;
+  for (const path of $("card-deps-map").querySelectorAll(".dep-edge")) {
+    if (path.dataset.from === id || path.dataset.to === id) path.classList.toggle("dep-lit", on);
+  }
 }
 
 function renderHistory(proposal) {
@@ -1214,8 +1239,26 @@ function bindUi() {
     setTimeout(() => { btn.textContent = "Copy link to this star"; }, 1400);
   });
   $("card").addEventListener("click", (event) => {
-    const button = event.target.closest("button[data-related]");
+    const button = event.target.closest("button[data-related], .dep-node[data-related]");
     if (button && state.data.proposals.some((item) => item.id === button.dataset.related)) openCard(button.dataset.related);
+  });
+  $("card").addEventListener("keydown", (event) => {
+    const node = event.target.closest?.(".dep-node[data-related]");
+    if (!node || (event.key !== "Enter" && event.key !== " ")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (state.data.proposals.some((item) => item.id === node.dataset.related)) openCard(node.dataset.related);
+  });
+  for (const [type, on] of [["pointerover", true], ["pointerout", false], ["focusin", true], ["focusout", false]]) {
+    $("card-deps-map").addEventListener(type, (event) => lightDependency(event.target.closest?.(".dep-node"), on));
+  }
+  window.addEventListener("resize", () => {
+    if (!state.selected || $("card").hidden) return;
+    const width = Math.floor($("card-deps-map").clientWidth);
+    if (width && Math.abs(width - (state.depWidth || 0)) > 2) {
+      const proposal = state.data.proposals.find((item) => item.id === state.selected);
+      if (proposal) renderDependencies(proposal);
+    }
   });
   $("changes-btn").addEventListener("click", () => setChanges($("changes").hidden));
   $("changes-close").addEventListener("click", () => setChanges(false));
