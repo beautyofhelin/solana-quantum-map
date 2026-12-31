@@ -48,17 +48,20 @@
         <div class="tools">
           <label class="search">
             <span class="sr">Search proposals</span>
-            <input id="search" type="search" placeholder="Search number, title, author" aria-label="Search proposals" autocomplete="off" />
+            <input id="search" type="search" placeholder="Search SIMD, title, author" aria-label="Search proposals (press /)" autocomplete="off" />
+            <kbd class="search-kbd" aria-hidden="true">/</kbd>
             <span id="search-note" class="search-note" role="status"></span>
           </label>
-          <button type="button" id="quantum-btn" aria-pressed="false">Quantum constellation</button>
-          <button type="button" id="trail-btn" aria-pressed="false">Quantum trail</button>
-          <button type="button" id="afterglow-btn" aria-pressed="false" aria-controls="afterglow">Afterglow</button>
-          <button type="button" id="changes-btn" aria-pressed="false">Recent changes</button>
-          <button type="button" id="storm-btn" class="storm-btn">Quantum Storm</button>
-          <button type="button" id="sound-btn" aria-pressed="false">Sound off</button>
-          <button type="button" id="list-btn" aria-pressed="false">List</button>
-          <button type="button" id="clean-btn" aria-pressed="false">Hide interface</button>
+          <div class="tools-strip" role="toolbar" aria-label="Map views and controls">
+            <button type="button" id="quantum-btn" aria-pressed="false" title="Quantum constellation (Q)">Quantum</button>
+            <button type="button" id="trail-btn" aria-pressed="false" title="Quantum trail (T)">Trail</button>
+            <button type="button" id="afterglow-btn" aria-pressed="false" aria-controls="afterglow" title="Afterglow post-quantum finality (A)">Afterglow</button>
+            <button type="button" id="changes-btn" aria-pressed="false" aria-controls="changes" title="Recent repository changes (C)">Changes <span id="changes-badge" class="nav-badge" hidden></span></button>
+            <button type="button" id="list-btn" aria-pressed="false" aria-controls="star-list" title="Proposal list (L)">List</button>
+            <button type="button" id="storm-btn" class="storm-btn" title="Play Quantum Storm illustration">Storm</button>
+            <button type="button" id="sound-btn" aria-pressed="false" title="Toggle ambient sound (M)">Sound off</button>
+            <button type="button" id="clean-btn" aria-pressed="false" title="Hide interface (H)">Hide UI</button>
+          </div>
         </div>
       </header>
 
@@ -66,7 +69,7 @@
       <div id="opening" class="opening">
         <p class="eyebrow">Independent community project</p>
         <h2>Every proposal is a star.</h2>
-        <p>Light is the document’s status. Click a star to read what it proposes, and which other proposals it names.</p>
+        <p>Light is the document’s status. Hover or click a star to inspect what it proposes and which other SIMDs it links to.</p>
         <button type="button" id="opening-skip">Skip</button>
       </div>
       <div id="demo-open" class="demo-open" hidden>
@@ -76,13 +79,17 @@
       <p id="clean-date" class="clean-date" hidden></p>
       <div id="storm-labels" class="storm-labels" hidden></div>
       <div id="constellation-labels" class="constellation-labels" hidden></div>
+      <div id="star-tooltip" class="star-tooltip" role="tooltip" hidden></div>
 
       <aside class="legend" aria-label="Status legend">
         <button type="button" id="legend-toggle" class="legend-toggle" aria-expanded="false" aria-controls="legend-body">Status key</button>
         <div id="legend-body" class="legend-body">
-        <p class="legend-title">Status as light</p>
-        <div id="legend" class="legend-list"></div>
-        <p class="legend-note">A document in the repository is not automatically accepted or live.</p>
+          <div class="legend-head">
+            <p class="legend-title">Status as light</p>
+            <button type="button" id="legend-reset" class="legend-reset" hidden>Show all</button>
+          </div>
+          <div id="legend" class="legend-list"></div>
+          <p class="legend-note">Click a status to filter. A document in the repository is not automatically accepted or live.</p>
         </div>
       </aside>
 
@@ -129,18 +136,30 @@
         <p><button type="button" id="copy-link">Copy link to this star</button></p>
       </article>
 
-      <section id="changes" class="panel" hidden>
-        <div class="list-head">
-          <h2>Recent changes</h2>
-          <button type="button" id="changes-close">Close</button>
+      <section id="changes" class="panel changes-panel" aria-labelledby="changes-heading" hidden>
+        <div class="panel-sticky">
+          <div class="list-head">
+            <h2 id="changes-heading">Recent changes</h2>
+            <button type="button" id="changes-close">Close</button>
+          </div>
+          <p class="panel-note">Git history and open pull requests from solana-improvement-documents. A change does not mean a proposal is accepted or live.</p>
+          <div id="changes-summary" class="changes-summary" aria-live="polite"></div>
+          <div class="changes-controls">
+            <div class="range" role="group" aria-label="Change window">
+              <button type="button" data-days="7" aria-pressed="false">7d</button>
+              <button type="button" data-days="30" aria-pressed="true">30d</button>
+              <button type="button" data-days="90" aria-pressed="false">90d</button>
+              <button type="button" data-days="0" aria-pressed="false">All</button>
+            </div>
+            <div class="kind-filters" role="group" aria-label="Filter change type">
+              <button type="button" data-kind="all" aria-pressed="true">All</button>
+              <button type="button" data-kind="merged" aria-pressed="false">Merged</button>
+              <button type="button" data-kind="open-pr" aria-pressed="false">Open PRs</button>
+              <button type="button" data-kind="status" aria-pressed="false">Status</button>
+            </div>
+          </div>
         </div>
-        <p class="panel-note">Each entry comes from the source repository git history or an open pull request. A change is not a claim that a proposal is accepted or live.</p>
-        <div class="range" role="group" aria-label="Change window">
-          <button type="button" data-days="7" aria-pressed="false">7 days</button>
-          <button type="button" data-days="30" aria-pressed="true">30 days</button>
-          <button type="button" data-days="90" aria-pressed="false">90 days</button>
-        </div>
-        <ol id="changes-items"></ol>
+        <ol id="changes-items" class="changes-list"></ol>
       </section>
 
       <section id="trail" class="panel" hidden>
@@ -171,10 +190,32 @@
         <div id="afterglow-body" class="ag-body" role="tabpanel" aria-labelledby="ag-tab-mainnet"></div>
       </section>
 
-      <section id="star-list" class="list" hidden>
-        <div class="list-head">
-          <h2>Proposals</h2>
-          <p id="list-count"></p>
+      <section id="star-list" class="list" aria-labelledby="list-heading" hidden>
+        <div class="list-sticky">
+          <div class="list-head">
+            <div class="list-title-wrap">
+              <h2 id="list-heading">Proposals</h2>
+              <p id="list-count"></p>
+            </div>
+            <button type="button" id="list-close">Close</button>
+          </div>
+          <div class="list-controls">
+            <div class="list-filters" role="group" aria-label="Filter proposals">
+              <button type="button" data-list-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-list-filter="quantum" aria-pressed="false">Quantum</button>
+              <button type="button" data-list-filter="open-pr" aria-pressed="false">Open PRs</button>
+              <button type="button" data-list-filter="review" aria-pressed="false">Review</button>
+              <button type="button" data-list-filter="activated" aria-pressed="false">Activated</button>
+            </div>
+            <label class="list-sort-wrap">
+              <span class="sr">Sort proposals</span>
+              <select id="list-sort" aria-label="Sort proposals">
+                <option value="newest">Newest first</option>
+                <option value="number">SIMD number</option>
+                <option value="links">Most linked</option>
+              </select>
+            </label>
+          </div>
         </div>
         <ol id="list-items"></ol>
       </section>
@@ -216,6 +257,12 @@
     <div id="no-webgl" class="no-webgl" hidden>
       <h1>Solana Quantum Map</h1>
       <p>This device cannot draw the 3D galaxy. The proposal list below still works.</p>
+    </div>
+
+    <div id="load-error" class="load-error" role="alert" hidden>
+      <h1>Solana Quantum Map</h1>
+      <p id="load-error-msg">Could not load the proposal snapshot right now. Check your connection and try again.</p>
+      <button type="button" id="load-retry">Retry</button>
     </div>
 
     <script type="module" src="./src/main.js"></script>

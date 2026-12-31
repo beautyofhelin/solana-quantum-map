@@ -370,6 +370,8 @@ export class Galaxy {
     this.look = new THREE.Vector3(0, 0, 0);
     this.lookTarget = new THREE.Vector3(0, 0, 0);
     this.onSelect = options.onSelect || (() => {});
+    this.onHover = options.onHover || null;
+    this.hoveredId = null;
     this.storm = null;
     this.filmTime = 0;
     this.init();
@@ -997,8 +999,24 @@ export class Galaxy {
         // Ignore browsers or synthetic events that disallow capturing this pointer id.
       }
     });
+    const clearHover = () => {
+      if (this.hoveredId !== null) {
+        this.hoveredId = null;
+        this.onHover?.(null);
+      }
+      if (!this.pointer.down) el.style.cursor = "grab";
+    };
+    el.style.cursor = "grab";
+    el.addEventListener("pointerleave", clearHover);
     el.addEventListener("pointermove", (event) => {
-      if (!active.has(event.pointerId)) return;
+      if (!active.has(event.pointerId)) {
+        if (event.pointerType === "mouse" && !this.pointer.down && !this.storm && !this.film) {
+          this.hoverPick(event.clientX, event.clientY);
+        }
+        return;
+      }
+      clearHover();
+      el.style.cursor = "grabbing";
       active.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (active.size >= 2) {
         const nextDist = twoFingerDist();
@@ -1034,6 +1052,7 @@ export class Galaxy {
         return;
       }
       this.pointer.down = false;
+      el.style.cursor = "grab";
       if (!this.pointer.moved) {
         if (this.pointer.touch && this.pointer.seen) this.pickTouch(this.pointer.sx, this.pointer.sy, this.pointer.seen);
         else this.pick(event.clientX, event.clientY);
@@ -1046,7 +1065,10 @@ export class Galaxy {
       if (event?.pointerId != null) active.delete(event.pointerId);
       else active.clear();
       pinchDist = twoFingerDist();
-      if (active.size === 0) this.pointer.down = false;
+      if (active.size === 0) {
+        this.pointer.down = false;
+        clearHover();
+      }
       this.pointer.moved = true;
       this.pointer.seen = null;
     };
@@ -1056,6 +1078,7 @@ export class Galaxy {
     window.addEventListener("blur", () => dropDrag());
     el.addEventListener("wheel", (event) => {
       event.preventDefault();
+      clearHover();
       this.cam.targetRadius = Math.min(170, Math.max(14, this.cam.targetRadius + event.deltaY * 0.035));
     }, { passive: false });
     window.addEventListener("resize", () => this.resize());
@@ -1074,6 +1097,41 @@ export class Galaxy {
   shieldStyle(proposal) {
     const open = proposal.origin === "open-pr";
     return shieldStyle(proposal);
+  }
+
+  hoverPick(clientX, clientY) {
+    if (!this.onHover) return;
+    const rect = this.canvas.getBoundingClientRect();
+    let best = null;
+    let bestDist = 20;
+    let bestX = 0;
+    let bestY = 0;
+    for (const item of this.layout) {
+      if (item.birth > this.reveal + 0.001) continue;
+      if (this.filter && !this.filter(item.proposal)) continue;
+      const v = this.pulledPosition(item).project(this.camera);
+      if (v.z >= 1) continue;
+      const sx = rect.left + (v.x * 0.5 + 0.5) * rect.width;
+      const sy = rect.top + (-v.y * 0.5 + 0.5) * rect.height;
+      const d = Math.hypot(sx - clientX, sy - clientY);
+      if (d < bestDist) {
+        bestDist = d;
+        best = item;
+        bestX = sx;
+        bestY = sy;
+      }
+    }
+    if (!best) {
+      if (this.hoveredId !== null) {
+        this.hoveredId = null;
+        this.onHover(null);
+      }
+      this.canvas.style.cursor = "grab";
+      return;
+    }
+    this.canvas.style.cursor = "pointer";
+    this.hoveredId = best.proposal.id;
+    this.onHover({ proposal: best.proposal, x: bestX, y: bestY, clientX, clientY });
   }
 
   pick(clientX, clientY) {

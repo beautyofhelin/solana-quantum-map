@@ -3,7 +3,18 @@ import { createScore } from "./audio.js";
 import { nowMs, setClock } from "./clock.js";
 import { loadLiveData } from "./live-data.js";
 import { escapeHtml, safeGithubUrl } from "./safe-html.js";
-import { isShortcut, searchNote, starHistory, statusCounts, statusKey } from "./view-helpers.js";
+import {
+  changeCategory,
+  filterAndSortProposals,
+  filterChanges,
+  isShortcut,
+  proposalLinkCount,
+  searchNote,
+  starHistory,
+  statusCounts,
+  statusKey,
+  summarizeChanges,
+} from "./view-helpers.js";
 import { REFRESH_INTERVAL_MS, afterglowShareUrl, fetchClusterSnapshot, renderAfterglowBody } from "./afterglow.js";
 
 const STATUS_SWATCH = {
@@ -31,6 +42,10 @@ const state = {
   selected: null,
   clean: false,
   list: false,
+  changeDays: 30,
+  changeKind: "all",
+  listFilter: "all",
+  listSort: "newest",
   afterglow: {
     open: false,
     group: "mainnet",
@@ -108,6 +123,8 @@ function renderLegend() {
     const live = key === "Activated" ? " live" : "";
     return `<button type="button" data-status="${key}" aria-pressed="${pressed}"><span class="swatch${ring}${live}" style="background:${STATUS_SWATCH[key]}"></span>${key}<span class="legend-count">${counts[key] || 0}</span></button>`;
   }).join("");
+  const resetBtn = $("legend-reset");
+  if (resetBtn) resetBtn.hidden = state.hiddenStatuses.size === 0;
   updateLegendToggle();
 }
 
@@ -133,16 +150,71 @@ function fitListToRows() {
   list.style.bottom = Math.ceil(window.innerHeight - box.bottom + shrink) + "px";
 }
 
+function quantumIdSet() {
+  return new Set((state.data?.quantum?.members || []).map((m) => m.id));
+}
+
 function renderList() {
-  const items = state.data.proposals.filter(visible);
-  $("list-count").textContent = `${items.length} shown`;
-  $("list-items").innerHTML = items.map((proposal) => {
-    const status = proposal.origin === "open-pr"
-      ? `Open PR · ${proposal.status || "No status"}`
-      : proposal.status || "No status";
-    return `<li><button type="button" data-id="${escapeHtml(proposal.id)}"><span>${escapeHtml(proposal.simd || "—")}</span><span>${escapeHtml(proposal.title)}</span><span class="${proposal.origin === "open-pr" ? "open" : ""}">${escapeHtml(status)}</span></button></li>`;
-  }).join("");
+  if (!state.data) return;
+  const qIds = quantumIdSet();
+  const visibleItems = state.data.proposals.filter(visible);
+  const items = filterAndSortProposals(visibleItems, {
+    quickFilter: state.listFilter,
+    sortBy: state.listSort,
+    quantumIds: qIds,
+  });
+  $("list-count").textContent = `${items.length} of ${state.data.proposals.length} shown`;
+  $("list-items").innerHTML = items.length
+    ? items.map((proposal) => {
+      const status = proposal.origin === "open-pr"
+        ? `Open PR · ${proposal.status || "No status"}`
+        : proposal.status || "No status";
+      const key = statusKey(proposal);
+      const swatch = STATUS_SWATCH[key] || "#c4a574";
+      const code = proposal.simd
+        ? `SIMD-${proposal.simd}`
+        : (proposal.pullRequest?.number ? `PR #${proposal.pullRequest.number}` : "—");
+      const qMark = qIds.has(proposal.id) ? `<span class="q-mark" title="Quantum constellation">◆</span>` : "";
+      const dateShort = proposal.created ? String(proposal.created).slice(0, 7) : "";
+      return `<li><button type="button" data-id="${escapeHtml(proposal.id)}"><span class="list-code">${qMark}${escapeHtml(code)}</span><span class="list-title">${escapeHtml(proposal.title)}</span><span class="list-date">${escapeHtml(dateShort)}</span><span class="list-status ${proposal.origin === "open-pr" ? "open" : ""}"><span class="swatch-mini" style="background:${swatch}"></span>${escapeHtml(status)}</span></button></li>`;
+    }).join("")
+    : `<li class="list-empty">No proposals match the current filter.</li>`;
   fitListToRows();
+}
+
+function renderHoverTooltip(hit) {
+  const tip = $("star-tooltip");
+  if (!tip) return;
+  if (!hit || state.clean || state.demo) {
+    tip.hidden = true;
+    return;
+  }
+  const p = hit.proposal;
+  const key = statusKey(p);
+  const swatch = STATUS_SWATCH[key] || "#c4a574";
+  const qIds = quantumIdSet();
+  const isQ = qIds.has(p.id);
+  const code = p.simd
+    ? `SIMD-${p.simd}`
+    : (p.pullRequest?.number ? `PR #${p.pullRequest.number}` : p.id);
+  const links = proposalLinkCount(p);
+  const linkText = links === 1 ? "1 link" : `${links} links`;
+  const dateText = p.created ? String(p.created).slice(0, 10) : "";
+  const metaParts = [key, dateText, links > 0 ? linkText : ""].filter(Boolean);
+
+  tip.innerHTML = `<div class="tip-top"><span class="swatch-mini" style="background:${swatch}"></span><span class="tip-code">${escapeHtml(code)}</span>${isQ ? '<span class="tip-q">Quantum</span>' : ""}</div><p class="tip-title">${escapeHtml(displayTitle(p))}</p><p class="tip-meta">${escapeHtml(metaParts.join(" · "))}</p>`;
+  tip.hidden = false;
+
+  const pad = 12;
+  const tw = tip.offsetWidth || 240;
+  const th = tip.offsetHeight || 72;
+  let left = hit.x + 16;
+  let top = hit.y - th - 14;
+  if (left + tw > window.innerWidth - pad) left = hit.x - tw - 16;
+  if (left < pad) left = pad;
+  if (top < pad) top = hit.y + 18;
+  if (top + th > window.innerHeight - pad) top = window.innerHeight - th - pad;
+  tip.style.transform = `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`;
 }
 
 function openCard(id) {
@@ -1198,11 +1270,32 @@ function bindUi() {
     }
   });
   $("opening-skip").addEventListener("click", skipOpening);
+  $("legend-reset")?.addEventListener("click", () => {
+    state.hiddenStatuses.clear();
+    renderLegend();
+    applyFilters();
+  });
   $("changes").addEventListener("click", (event) => {
     const range = event.target.closest("button[data-days]");
-    if (range) setChangeWindow(Number(range.dataset.days));
+    if (range) { setChangeWindow(Number(range.dataset.days)); return; }
+    const kind = event.target.closest("button[data-kind]");
+    if (kind) { setChangeKind(kind.dataset.kind); return; }
     const item = event.target.closest("button[data-id]");
     if (item) openCard(item.dataset.id);
+  });
+  $("list-close")?.addEventListener("click", () => setList(false));
+  $("star-list")?.addEventListener("click", (event) => {
+    const f = event.target.closest("button[data-list-filter]");
+    if (!f) return;
+    state.listFilter = f.dataset.listFilter;
+    for (const btn of $("star-list").querySelectorAll("button[data-list-filter]")) {
+      btn.setAttribute("aria-pressed", btn.dataset.listFilter === state.listFilter ? "true" : "false");
+    }
+    renderList();
+  });
+  $("list-sort")?.addEventListener("change", (event) => {
+    state.listSort = event.target.value;
+    renderList();
   });
   $("trail-items").addEventListener("click", (event) => {
     const button = event.target.closest("button[data-id]");
@@ -1236,7 +1329,7 @@ function bindUi() {
   $("clean-btn").addEventListener("click", () => setClean(!state.clean));
   $("list-btn").addEventListener("click", () => setList(!state.list));
   window.addEventListener("keydown", (event) => {
-    if (event.target.matches("input, textarea")) {
+    if (event.target.matches("input, textarea, select")) {
       if (event.key === "Escape") event.target.blur();
       return;
     }
@@ -1452,33 +1545,78 @@ function setChangeWindow(days) {
   renderChanges();
 }
 
-function recentEvents(days) {
-  const events = state.history?.events || [];
-  const end = Date.now();
-  const start = end - days * 86400000;
-  return events.filter((event) => {
-    const when = Date.parse(event.date);
-    return Number.isFinite(when) && when >= start;
-  });
+function setChangeKind(kind) {
+  state.changeKind = kind || "all";
+  for (const button of $("changes").querySelectorAll("button[data-kind]")) {
+    button.setAttribute("aria-pressed", button.dataset.kind === state.changeKind ? "true" : "false");
+  }
+  renderChanges();
+}
+
+function updateChangesBadge() {
+  const badge = $("changes-badge");
+  if (!badge) return;
+  const recent30 = filterChanges(state.history?.events || [], { days: 30, kind: "all" });
+  if (recent30.length > 0) {
+    badge.textContent = String(recent30.length);
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+  }
+}
+
+function changeKindLabel(event) {
+  const cat = changeCategory(event);
+  if (cat === "merged") return event.kind === "proposal-added" ? "Added" : "Merged";
+  if (cat === "open-pr") return "Open PR";
+  if (cat === "status") return "Status";
+  return String(event.kind || "Change").replace(/-/g, " ");
 }
 
 function renderChanges() {
-  const days = state.changeDays || 30;
-  const events = recentEvents(days);
+  const days = state.changeDays ?? 30;
+  const kind = state.changeKind || "all";
+  const allInWindow = filterChanges(state.history?.events || [], { days, kind: "all" });
+  const summary = summarizeChanges(allInWindow);
+  const events = filterChanges(state.history?.events || [], { days, kind });
+
+  const sumEl = $("changes-summary");
+  if (sumEl) {
+    const windowLabel = days > 0 ? `Last ${days}d` : "All recorded";
+    sumEl.innerHTML = `<span><strong>${summary.total}</strong> ${escapeHtml(windowLabel)}</span><span><strong>${summary.merged}</strong> merged</span><span><strong>${summary.openPr}</strong> open PRs</span><span><strong>${summary.statusChanged}</strong> status</span>`;
+  }
+
   const ids = [...new Set(events.map((event) => event.proposalId).filter(Boolean))];
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   state.galaxy?.setPulse(reduced ? [] : ids);
+
+  const byId = new Map((state.data?.proposals || []).map((p) => [p.id, p]));
+  const emptyWindow = days > 0 ? `in the last ${days} days` : "in the recorded history";
   $("changes-items").innerHTML = events.length
     ? events.map((event) => {
-      const canOpen = state.data.proposals.some((item) => item.id === event.proposalId);
-      const open = canOpen ? `<button type="button" data-id="${escapeHtml(event.proposalId)}">Open the star</button>` : "";
+      const proposal = byId.get(event.proposalId) || null;
+      const cat = changeCategory(event);
+      const kindBadge = `<span class="chg-pill chg-${escapeHtml(cat)}">${escapeHtml(changeKindLabel(event))}</span>`;
+      const code = proposal
+        ? (proposal.simd ? `SIMD-${proposal.simd}` : (proposal.pullRequest?.number ? `PR #${proposal.pullRequest.number}` : proposal.id))
+        : (event.pullRequest ? `PR #${event.pullRequest}` : (event.proposalId || ""));
+      const headline = proposal ? `${code} · ${displayTitle(proposal)}` : event.title;
+      const statusHtml = proposal
+        ? `<span class="chg-status"><span class="swatch-mini" style="background:${STATUS_SWATCH[statusKey(proposal)] || "#c4a574"}"></span>${escapeHtml(statusKey(proposal))}</span>`
+        : "";
+      const authorText = proposal?.authors?.length ? proposal.authors.slice(0, 2).join(", ") + (proposal.authors.length > 2 ? " +" + (proposal.authors.length - 2) : "") : "";
+      const metaHtml = [statusHtml, authorText ? `<span class="chg-author">${escapeHtml(authorText)}</span>` : ""].filter(Boolean).join('<span class="chg-sep">·</span>');
+      const detail = event.kind === "status-changed" && event.from && event.to
+        ? `Status moved from ${event.from} to ${event.to}.`
+        : event.detail;
+      const open = proposal ? `<button type="button" class="chg-focus" data-id="${escapeHtml(proposal.id)}">Focus star</button>` : "";
       const eventUrl = safeGithubUrl(event.url);
       const source = eventUrl
-        ? `<a href="${escapeHtml(eventUrl)}" target="_blank" rel="noopener noreferrer">Open the source record</a>`
+        ? `<a href="${escapeHtml(eventUrl)}" target="_blank" rel="noopener noreferrer">GitHub ↗</a>`
         : "";
-      return `<li><p class="kicker">${escapeHtml(event.date)} · ${escapeHtml(String(event.kind || "").replace(/-/g, " "))}</p><p>${escapeHtml(event.title)}</p><p>${escapeHtml(event.detail)}</p><p>${source} ${open}</p></li>`;
+      return `<li class="chg-card"><div class="chg-top">${kindBadge}<time class="chg-date">${escapeHtml(event.date)}</time></div><p class="chg-title">${escapeHtml(headline)}</p>${metaHtml ? `<p class="chg-meta">${metaHtml}</p>` : ""}<p class="chg-detail">${escapeHtml(detail)}</p><div class="chg-actions">${open}${source}</div></li>`;
     }).join("")
-    : `<li>No recorded changes in the last ${days} days.</li>`;
+    : `<li class="chg-empty">No matching changes ${emptyWindow}.</li>`;
 }
 
 function renderTrail() {
@@ -1525,6 +1663,7 @@ async function main() {
   new ResizeObserver(() => requestAnimationFrame(fitListToRows)).observe($("star-list"));
   renderLegend();
   renderList();
+  updateChangesBadge();
   bindUi();
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -1538,6 +1677,7 @@ async function main() {
     state.galaxy = new Galaxy($("sky"), state.data.proposals, {
       reducedMotion: reduced,
       onSelect: openCard,
+      onHover: renderHoverTooltip,
     });
     applyFilters();
   }
@@ -1560,6 +1700,11 @@ async function main() {
     skipOpening();
     setAfterglow(true);
     $("afterglow-close")?.focus({ preventScroll: true });
+  }
+  if (params().get("panel") === "changes" && !startId) {
+    skipOpening();
+    setChanges(true);
+    $("changes-close")?.focus({ preventScroll: true });
   }
   if (params().get("storm") === "1") runStorm();
 
@@ -1601,8 +1746,11 @@ async function main() {
   };
 }
 
-main().catch((error) => {
-  console.error(error);
-  $("no-webgl").hidden = false;
-  setList(true);
+main().catch(() => {
+  const errBox = $("load-error");
+  if (errBox) {
+    errBox.hidden = false;
+    $("sky").hidden = true;
+    $("load-retry")?.addEventListener("click", () => location.reload(), { once: true });
+  }
 });
