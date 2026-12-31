@@ -16,7 +16,7 @@ import {
   summarizeChanges,
 } from "./view-helpers.js";
 import { buildDependencyMap, connectionDescription, declaredEdges, dependencyConnections, dependencySummary, renderDependencySvg } from "./dependency-map.js";
-import { REFRESH_INTERVAL_MS, afterglowShareUrl, fetchClusterSnapshot, renderAfterglowBody } from "./afterglow.js";
+import { REFRESH_INTERVAL_MS, SNAPSHOT_FRESH_MS, afterglowShareUrl, fetchClusterSnapshot, formatAge, readStoredSnapshot, renderAfterglowBody, storeSnapshot } from "./afterglow.js";
 
 const STATUS_SWATCH = {
   Idea: "#8d6a38",
@@ -52,6 +52,7 @@ const state = {
     group: "mainnet",
     testCluster: "devnet",
     timer: 0,
+    ticker: 0,
     seq: 0,
     fixture: null,
     cache: {},
@@ -1415,7 +1416,15 @@ function bindUi() {
     }
     const actionBtn = event.target.closest("button[data-ag-action]");
     if (actionBtn?.dataset.agAction === "refresh") {
-      refreshAfterglow();
+      refreshAfterglow({ force: true });
+      return;
+    }
+    if (actionBtn?.dataset.agAction === "toggle-intro") {
+      const intro = actionBtn.closest(".ag-intro");
+      const open = !intro.classList.contains("is-open");
+      intro.classList.toggle("is-open", open);
+      actionBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      state.afterglow.introOpen = open;
       return;
     }
     if (actionBtn?.dataset.agAction === "copy-link") {
@@ -1578,6 +1587,14 @@ function stopAfterglowTimer() {
     clearInterval(state.afterglow.timer);
     state.afterglow.timer = 0;
   }
+  stopAfterglowTicker();
+}
+
+function stopAfterglowTicker() {
+  if (state.afterglow.ticker) {
+    clearInterval(state.afterglow.ticker);
+    state.afterglow.ticker = 0;
+  }
 }
 
 function startAfterglowTimer() {
@@ -1588,6 +1605,10 @@ function startAfterglowTimer() {
       refreshAfterglow();
     }
   }, REFRESH_INTERVAL_MS);
+  stopAfterglowTicker();
+  state.afterglow.ticker = setInterval(() => {
+    if (state.afterglow.open) tickAfterglowFreshness();
+  }, 1_000);
 }
 
 function syncAfterglowTabs() {
@@ -1619,7 +1640,8 @@ function renderAfterglowPanel() {
     return;
   }
 
-  const entry = state.afterglow.cache[clusterId] || { snapshot: null, loading: false, lastGoodAt: null, error: false };
+  const entry = afterglowEntry(clusterId);
+  const introOpen = Boolean(state.afterglow.introOpen);
   body.innerHTML = renderAfterglowBody({
     clusterId,
     snapshot: entry.snapshot,
@@ -1627,11 +1649,44 @@ function renderAfterglowPanel() {
     lastGoodAt: entry.lastGoodAt,
     error: entry.error,
     refreshing: entry.loading,
+    live: entry.live,
     availableSimds,
   });
 }
 
-function refreshAfterglow() {
+/** In-memory entry for a network, restored from this tab’s session storage on first use. */
+function afterglowEntry(clusterId) {
+  let entry = state.afterglow.cache[clusterId];
+  if (!entry) {
+    entry = { snapshot: null, loading: false, lastGoodAt: null, error: false, live: false, lastAttemptAt: 0 };
+    const stored = readStoredSnapshot(clusterId);
+    if (stored) {
+      entry.snapshot = stored.snapshot;
+      entry.lastGoodAt = stored.savedAt;
+    }
+    state.afterglow.cache[clusterId] = entry;
+  }
+  return entry;
+}
+
+/** Keeps “Cached Xs ago” honest while the panel stays open, without re-rendering or moving focus. */
+function tickAfterglowFreshness() {
+  const badge = $("afterglow-body")?.querySelector("[data-ag-fresh]");
+  if (!badge || badge.dataset.agFresh !== "cached" && !(badge.dataset.agFresh === "live")) return;
+  const at = Number(badge.dataset.agAt);
+  if (!at) return;
+  const age = Date.now() - at;
+  const text = badge.querySelector(".ag-fresh-text");
+  if (!text) return;
+  if (badge.dataset.agFresh === "live" && age >= SNAPSHOT_FRESH_MS + 10_000) {
+    badge.dataset.agFresh = "cached";
+    badge.classList.remove("ag-fresh-live");
+    badge.classList.add("ag-fresh-cached");
+  }
+  if (badge.dataset.agFresh === "cached") text.textContent = "Cached " + formatAge(age) + " ago";
+}
+
+function refreshAfterglow({ force = false } = {}) {
   if (state.afterglow.fixture) {
     renderAfterglowPanel();
     return Promise.resolve();
@@ -1639,8 +1694,16 @@ function refreshAfterglow() {
   const clusterId = activeAfterglowCluster();
   // One request per network at a time: rapid open/close or tab switches reuse the request in flight.
   if (state.afterglow.inflight[clusterId]) return state.afterglow.inflight[clusterId];
-  const entry = state.afterglow.cache[clusterId] || { snapshot: null, loading: false, lastGoodAt: null, error: false };
-  state.afterglow.cache[clusterId] = entry;
+  const entry = afterglowEntry(clusterId);
+  const sinceAttempt = Date.now() - entry.lastAttemptAt;
+  // Data fetched moments ago is reused, and a failed attempt is not repeated straight away,
+  // so opening and closing the panel quickly never turns into a burst of requests.
+  if (!force && entry.lastAttemptAt && sinceAttempt < SNAPSHOT_FRESH_MS) {
+    if (state.afterglow.open && activeAfterglowCluster() === clusterId) renderAfterglowPanel();
+    return Promise.resolve();
+  }
+  if (force && entry.lastAttemptAt && sinceAttempt < 2_000) return Promise.resolve();
+  entry.lastAttemptAt = Date.now();
   entry.loading = true;
   if (state.afterglow.open && activeAfterglowCluster() === clusterId) renderAfterglowPanel();
 
@@ -1652,8 +1715,11 @@ function refreshAfterglow() {
         entry.snapshot = result;
         entry.lastGoodAt = result.fetchedAt;
         entry.error = false;
+        entry.live = true;
+        storeSnapshot(clusterId, result);
       } else {
         entry.error = true;
+        entry.live = false;
       }
       delete state.afterglow.inflight[clusterId];
       if (state.afterglow.open && activeAfterglowCluster() === clusterId) renderAfterglowPanel();

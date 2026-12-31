@@ -716,6 +716,7 @@ function linkOrText(url, text, title = null) {
 function renderIntro() {
   return [
     '<div class="ag-intro">',
+    '<button type="button" class="ag-intro-toggle" data-ag-action="toggle-intro" aria-expanded="false">What is Afterglow?</button>',
     '<p class="ag-lede"><strong>Afterglow</strong> is an optional add-on from Blueshift: validators that join it add a quantum-safe signature to regular “checkpoints” of Solana’s history, so there is a record a future quantum computer could not forge.</p>',
     '<p class="ag-intro-meta">Built by Blueshift · <span class="ag-flags">Optional · Experimental · Unaudited</span></p>',
     "</div>",
@@ -767,6 +768,8 @@ export function renderAfterglowBody({
   lastGoodAt = null,
   error = false,
   refreshing = false,
+  live = false,
+  now = Date.now(),
   availableSimds = new Set(["0759", "0772", "0791"]),
 }) {
   const cluster = CLUSTERS[clusterId] || CLUSTERS.mainnet;
@@ -776,7 +779,12 @@ export function renderAfterglowBody({
     ? '<p class="ag-test-banner"><strong>Test network (' + label + ")</strong> — activity here is separate from Solana mainnet.</p>"
     : "";
 
-  let mainHtml = renderIntro();
+  const fresh = freshnessState({ snapshot: snapshot && snapshot.ok ? snapshot : null, loading, error, live, now });
+  let mainHtml = '<p class="ag-fresh ag-fresh-' + fresh.kind + '" data-ag-fresh="' + fresh.kind + '" data-ag-at="'
+    + (snapshot?.ok ? String(snapshot.fetchedAt) : "") + '" data-ag-live="' + (live && !error ? "1" : "0") + '" role="status">'
+    + '<i class="ag-fresh-dot" aria-hidden="true"></i><span class="ag-fresh-text">' + escapeHtml(fresh.text) + "</span>"
+    + (fresh.kind === "cached" && loading ? '<span class="ag-fresh-note">refreshing…</span>' : "")
+    + "</p>\n" + renderIntro();
 
   if (loading && !snapshot && !error) {
     mainHtml += '<div class="ag-state ag-state-loading" role="status"><p class="ag-state-title">Checking ' + label + '…</p><p class="ag-state-sub">Reading Blueshift’s index and the Afterglow record on Solana.</p></div>';
@@ -916,11 +924,11 @@ export function renderAfterglowBody({
     const apiSourceStatus = apiOk ? escapeHtml(cluster.id) + ".afterglow.blueshift.gg/api" : "Unavailable";
     let rpcSourceStatus = "No public RPC used for this test network";
     if (cluster.rpcUrl) {
-      if (!rpcOk) rpcSourceStatus = cluster.rpcLabel + " unavailable, showing Blueshift’s index only";
-      else if (!snapshot.rpc.initialized) rpcSourceStatus = cluster.rpcLabel + ": record not created yet";
-      else if (!snapshot.rpc.hasCheckpoint) rpcSourceStatus = cluster.rpcLabel + ": record checked, no checkpoint yet";
-      else if (snapshot.rpcCrossCheck === "matches") rpcSourceStatus = cluster.rpcLabel + ": record matches the index";
-      else rpcSourceStatus = cluster.rpcLabel + ": record at slot " + formatSlot(snapshot.rpc.slot);
+      if (!rpcOk) rpcSourceStatus = "Public RPC unavailable right now (" + endpointsFor(cluster).map((e) => e.label).join(", ") + " tried), showing Blueshift’s index only";
+      else if (!snapshot.rpc.initialized) rpcSourceStatus = (snapshot.rpc.endpoint || cluster.rpcLabel) + ": record not created yet";
+      else if (!snapshot.rpc.hasCheckpoint) rpcSourceStatus = (snapshot.rpc.endpoint || cluster.rpcLabel) + ": record checked, no checkpoint yet";
+      else if (snapshot.rpcCrossCheck === "matches") rpcSourceStatus = (snapshot.rpc.endpoint || cluster.rpcLabel) + ": record matches the index";
+      else rpcSourceStatus = (snapshot.rpc.endpoint || cluster.rpcLabel) + ": record at slot " + formatSlot(snapshot.rpc.slot);
     }
     const programUrl = explorerUrl("address", AFTERGLOW_PROGRAM_ID, cluster.id);
     const latestUrl = explorerUrl("address", AFTERGLOW_LATEST_PDA, cluster.id);
@@ -964,6 +972,71 @@ export function renderAfterglowBody({
     mainHtml = mainHtml.slice(0, introEnd) + "\n" + testBanner + mainHtml.slice(introEnd);
   }
   return mainHtml;
+}
+
+export const SNAPSHOT_FRESH_MS = 15_000;
+export const SNAPSHOT_KEEP_MS = 30 * 60_000;
+const SNAPSHOT_STORE_PREFIX = "sqm.afterglow.snapshot.";
+
+function defaultStorage() {
+  try {
+    return typeof sessionStorage !== "undefined" ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Saves the last good snapshot for this tab, so reopening the panel does not need a new request. */
+export function storeSnapshot(clusterId, snapshot, storage = defaultStorage()) {
+  if (!storage || !snapshot?.ok) return false;
+  try {
+    storage.setItem(SNAPSHOT_STORE_PREFIX + clusterId, JSON.stringify({ savedAt: snapshot.fetchedAt || Date.now(), snapshot }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a stored snapshot if it is younger than SNAPSHOT_KEEP_MS. */
+export function readStoredSnapshot(clusterId, now = Date.now(), storage = defaultStorage()) {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(SNAPSHOT_STORE_PREFIX + clusterId);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    const snap = parsed?.snapshot;
+    if (!snap || snap.ok !== true || typeof parsed.savedAt !== "number") return null;
+    if (now - parsed.savedAt > SNAPSHOT_KEEP_MS || parsed.savedAt > now + 60_000) return null;
+    if (snap.clusterId && snap.clusterId !== clusterId) return null;
+    return { snapshot: snap, savedAt: parsed.savedAt };
+  } catch {
+    return null;
+  }
+}
+
+export function formatAge(ms) {
+  const secs = Math.max(0, Math.round(ms / 1000));
+  if (secs < 60) return secs + "s";
+  const mins = Math.round(secs / 60);
+  if (mins < 60) return mins + " min";
+  return Math.round(mins / 60) + " h";
+}
+
+/**
+ * Honest freshness of what the panel shows:
+ *  live        the last request succeeded and its data is on screen
+ *  cached      data on screen is from an earlier successful request
+ *  unavailable nothing could be loaded
+ *  checking    first load still running
+ */
+export function freshnessState({ snapshot = null, loading = false, error = false, live = false, now = Date.now() } = {}) {
+  if (snapshot?.ok) {
+    const age = Math.max(0, now - (snapshot.fetchedAt || now));
+    if (live && !error && age < SNAPSHOT_FRESH_MS + 10_000) return { kind: "live", ageMs: age, text: "Live" };
+    return { kind: "cached", ageMs: age, text: "Cached " + formatAge(age) + " ago" };
+  }
+  if (loading) return { kind: "checking", ageMs: 0, text: "Checking…" };
+  return { kind: "unavailable", ageMs: 0, text: "Unavailable" };
 }
 
 /** Builds the shareable address for the panel, keeping any other query settings except a star link. */

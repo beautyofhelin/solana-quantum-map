@@ -2321,3 +2321,49 @@ body.list-mode #sky { visibility: hidden; }
 @media (prefers-reduced-motion: reduce) {
   .dep-bus, .dep-edge, .dep-node { transition: none; }
 }
+
+/* Afterglow: honest freshness badge (live / cached / unavailable). */
+.ag-fresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin: 12px 0 8px;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid #3a3228;
+  border-radius: 999px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #e8dcc6;
+  background: #17130f;
+}
+.ag-fresh-dot { width: 8px; height: 8px; border-radius: 50%; background: #8a7d6a; flex: none; }
+.ag-fresh-live .ag-fresh-dot { background: #7fd18b; box-shadow: 0 0 0 3px rgba(127, 209, 139, 0.18); }
+.ag-fresh-cached .ag-fresh-dot { background: #e0b35a; }
+.ag-fresh-unavailable { border-color: #6b3a32; color: #f0c2b8; }
+.ag-fresh-unavailable .ag-fresh-dot { background: #d9705c; }
+.ag-fresh-note { color: var(--muted); }
+
+/* Short screens: the explanation folds into one line so the status is visible without scrolling. */
+.ag-intro-toggle { display: none; }
+@media (max-height: 520px) {
+  .ag-intro-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 2px 0;
+    border: 0;
+    background: none;
+    color: #e8dcc6;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .ag-intro-toggle::before { content: "▸"; color: var(--brass); font-size: 11px; }
+  .ag-intro.is-open .ag-intro-toggle::before { content: "▾"; }
+  .ag-intro:not(.is-open) .ag-lede,
+  .ag-intro:not(.is-open) .ag-intro-meta { display: none; }
+  .ag-intro-toggle:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+  .ag-fresh { margin: 8px 0 4px; }
+}
