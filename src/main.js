@@ -1587,13 +1587,13 @@ function stopAfterglowTimer() {
     clearInterval(state.afterglow.timer);
     state.afterglow.timer = 0;
   }
-  stopAfterglowTicker();
+  stopAfterglowAgeTimer();
 }
 
-function stopAfterglowTicker() {
-  if (state.afterglow.ticker) {
-    clearInterval(state.afterglow.ticker);
-    state.afterglow.ticker = 0;
+function stopAfterglowAgeTimer() {
+  if (state.afterglow.ageTimer) {
+    clearInterval(state.afterglow.ageTimer);
+    state.afterglow.ageTimer = 0;
   }
 }
 
@@ -1605,8 +1605,8 @@ function startAfterglowTimer() {
       refreshAfterglow();
     }
   }, REFRESH_INTERVAL_MS);
-  stopAfterglowTicker();
-  state.afterglow.ticker = setInterval(() => {
+  stopAfterglowAgeTimer();
+  state.afterglow.ageTimer = setInterval(() => {
     if (state.afterglow.open) tickAfterglowFreshness();
   }, 1_000);
 }
@@ -1652,6 +1652,10 @@ function renderAfterglowPanel() {
     live: entry.live,
     availableSimds,
   });
+  if (introOpen) {
+    body.querySelector(".ag-intro")?.classList.add("is-open");
+    body.querySelector(".ag-intro-toggle")?.setAttribute("aria-expanded", "true");
+  }
 }
 
 /** In-memory entry for a network, restored from this tab’s session storage on first use. */

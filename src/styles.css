@@ -2325,6 +2325,9 @@ body.list-mode #sky { visibility: hidden; }
 /* Afterglow: honest freshness badge (live / cached / unavailable). */
 .ag-fresh {
   display: inline-flex;
+  width: fit-content;
+  align-self: flex-start;
+  justify-self: start;
   align-items: center;
   gap: 7px;
   margin: 12px 0 8px;

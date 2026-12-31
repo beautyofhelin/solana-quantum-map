@@ -421,3 +421,105 @@ test("round 2: validators endpoint failure does not drop the summary", async () 
   assert.equal(snap.api.validators, null);
   assert.equal(snap.chainEpoch, 1130);
 });
+
+// Night round: endpoint rotation, backoff, deduplication, caching and honest freshness.
+import {
+  freshnessState,
+  readStoredSnapshot,
+  resetRpcState,
+  rpcHealthSnapshot,
+  storeSnapshot,
+} from "../src/afterglow.js";
+
+function memoryStorage() {
+  const map = new Map();
+  return {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => { map.set(k, String(v)); },
+  };
+}
+
+const okSummary = { epoch: 1130, registered_validators: 1, locked_validators: 0, total_validators: 639, registered_stake_pct: 0.17, locked_stake_pct: 0 };
+function apiOr(url, rpcHandler) {
+  const u = String(url);
+  if (u.includes("/v1/summary")) return { ok: true, json: async () => okSummary };
+  if (u.includes("/v1/checkpoints") || u.includes("/v1/pending") || u.includes("/v1/validators")) return { ok: true, json: async () => [] };
+  return rpcHandler(u);
+}
+const accountOk = () => ({ ok: true, json: async () => ({ result: { context: { slot: 1 }, value: null } }) });
+const epochOk = () => ({ ok: true, json: async () => ({ result: { epoch: 1130 } }) });
+function answerSingle(init) {
+  const body = JSON.parse(init.body);
+  if (Array.isArray(body)) return { ok: true, json: async () => body.map((b) => ({ id: b.id, result: b.method === "getEpochInfo" ? { epoch: 1130 } : b.method === "getAccountInfo" ? { context: { slot: 1 }, value: null } : 1798730000 })) };
+  if (body.method === "getEpochInfo") return epochOk();
+  if (body.method === "getAccountInfo") return accountOk();
+  return { ok: true, json: async () => ({ result: 1798730000 }) };
+}
+
+test("night: a 429 from the first endpoint fails over to the next public endpoint", async () => {
+  resetRpcState();
+  const hits = [];
+  const f = async (url, init) => apiOr(url, (u) => {
+    hits.push(u);
+    if (u.includes("publicnode")) return { ok: false, status: 429, headers: { get: () => null } };
+    return answerSingle(init);
+  });
+  const snap = await fetchClusterSnapshot("mainnet", f);
+  assert.equal(snap.rpc.ok, true);
+  assert.equal(snap.rpc.endpoint, "Tatum");
+  assert.equal(snap.chainEpoch, 1130);
+  const health = rpcHealthSnapshot().find((h) => h.url.includes("publicnode"));
+  assert.ok(health.cooldownUntil > Date.now(), "limited endpoint rests");
+});
+
+test("night: a 403 endpoint is skipped on the next refresh while it rests", async () => {
+  resetRpcState();
+  let tatumHits = 0;
+  const f = async (url, init) => apiOr(url, (u) => {
+    if (u.includes("tatum")) { tatumHits += 1; return { ok: false, status: 403 }; }
+    if (u.includes("publicnode")) return { ok: false, status: 429 };
+    return answerSingle(init);
+  });
+  const first = await fetchClusterSnapshot("mainnet", f);
+  assert.equal(first.rpc.endpoint, "Pocket Network");
+  const before = tatumHits;
+  const second = await fetchClusterSnapshot("mainnet", f);
+  assert.equal(second.rpc.ok, true);
+  assert.equal(tatumHits, before, "resting endpoint is not asked again");
+});
+
+test("night: identical RPC requests in flight share one network call", async () => {
+  resetRpcState();
+  let calls = 0;
+  const f = async (url, init) => apiOr(url, () => { calls += 1; return answerSingle(init); });
+  const [a, b] = await Promise.all([fetchClusterSnapshot("mainnet", f), fetchClusterSnapshot("mainnet", f)]);
+  assert.equal(a.rpc.ok, true);
+  assert.equal(b.rpc.ok, true);
+  assert.equal(calls, 1);
+});
+
+test("night: snapshots are cached per tab with a time limit", () => {
+  const storage = memoryStorage();
+  const snap = { ok: true, clusterId: "mainnet", fetchedAt: 1_000_000 };
+  assert.equal(storeSnapshot("mainnet", snap, storage), true);
+  assert.equal(readStoredSnapshot("mainnet", 1_000_000 + 60_000, storage).snapshot.fetchedAt, 1_000_000);
+  assert.equal(readStoredSnapshot("mainnet", 1_000_000 + 31 * 60_000, storage), null);
+  assert.equal(readStoredSnapshot("devnet", 1_000_000, storage), null);
+  assert.equal(storeSnapshot("mainnet", { ok: false }, storage), false);
+  assert.equal(readStoredSnapshot("mainnet", 1_000_000, storage).snapshot.ok, true, "failed results are not stored");
+  storage.setItem("sqm.afterglow.snapshot.mainnet", "{broken");
+  assert.equal(readStoredSnapshot("mainnet", 1_000_000, storage), null);
+});
+
+test("night: freshness says live, cached Xs ago, unavailable or checking", () => {
+  const now = 2_000_000;
+  assert.equal(freshnessState({ snapshot: { ok: true, fetchedAt: now - 1000 }, live: true, now }).text, "Live");
+  assert.equal(freshnessState({ snapshot: { ok: true, fetchedAt: now - 42_000 }, live: false, now }).text, "Cached 42s ago");
+  assert.equal(freshnessState({ snapshot: { ok: true, fetchedAt: now - 5000 }, live: true, error: true, now }).text, "Cached 5s ago");
+  assert.equal(freshnessState({ snapshot: { ok: true, fetchedAt: now - 180_000 }, live: false, now }).text, "Cached 3 min ago");
+  assert.equal(freshnessState({ loading: true, now }).text, "Checking…");
+  assert.equal(freshnessState({ error: true, now }).text, "Unavailable");
+  const html = renderAfterglowBody({ clusterId: "mainnet", snapshot: { ok: true, fetchedAt: now - 42_000, api: { ok: true, summary: okSummary, checkpoints: [], pending: [], validators: [] }, rpc: { ok: false } }, now });
+  assert.match(html, /Cached 42s ago/);
+  assert.match(html, /Public RPC unavailable right now \(Publicnode, Tatum, Pocket Network tried\)/);
+});

@@ -82,13 +82,13 @@ const rpcHealth = new Map();
 const rpcInflight = new Map();
 /** Block times never change once final, so they are remembered for the visit. */
 const blockTimeCache = new Map();
-const rpcCursor = new Map();
+const rpcTurn = new Map();
 
 export function resetRpcState() {
   rpcHealth.clear();
   rpcInflight.clear();
   blockTimeCache.clear();
-  rpcCursor.clear();
+  rpcTurn.clear();
 }
 
 export function rpcHealthSnapshot() {
@@ -176,7 +176,7 @@ function endpointsFor(cluster) {
 function orderedEndpoints(cluster) {
   const list = endpointsFor(cluster);
   if (!list.length) return [];
-  const start = (rpcCursor.get(cluster.id) || 0) % list.length;
+  const start = (rpcTurn.get(cluster.id) || 0) % list.length;
   const rotated = list.map((_, i) => list[(start + i) % list.length]);
   const now = Date.now();
   const ready = rotated.filter((e) => healthFor(e.url).cooldownUntil <= now);
@@ -242,7 +242,7 @@ async function rpcTransport(cluster, body, fetchImpl, timeoutMs = RPC_ATTEMPT_TI
         if (isRateLimitPayload(payload)) throw new RpcError("HTTP 429", "rate-limited");
         markSuccess(endpoint.url);
         const list = endpointsFor(cluster);
-        rpcCursor.set(cluster.id, (list.indexOf(endpoint) + 1) % list.length);
+        rpcTurn.set(cluster.id, (list.indexOf(endpoint) + 1) % list.length);
         return { payload, endpoint };
       } catch (err) {
         lastError = err instanceof RpcError ? err : new RpcError(err?.message || "RPC request failed", "network");
