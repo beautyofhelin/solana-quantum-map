@@ -45,7 +45,7 @@ What it shows:
 - Signatures that are still being collected and are not final.
 - A separate **Test networks** tab for devnet, testnet and edgenet. Test activity is never mixed into the mainnet view.
 
-Data sources: Blueshift’s public read-only index (mainnet.afterglow.blueshift.gg/api and the matching test-network hosts) for registrations, stake shares, checkpoints and pending signatures, plus a direct read of Afterglow’s onchain “Latest” account through the public Publicnode RPC on mainnet (the public Solana RPC on devnet and testnet). The page also reads the finalized epoch from that RPC to notice when the index is still reporting the previous epoch. No key or wallet is used.
+Data sources: Blueshift’s public read-only index (mainnet.afterglow.blueshift.gg/api and the matching test-network hosts) for registrations, stake shares, checkpoints and pending signatures, plus a direct read of Afterglow’s onchain “Latest” account through public Solana RPC endpoints that need no key: Publicnode, Tatum and Pocket Network on mainnet, the public Solana devnet RPC and Tatum on devnet, and the public Solana testnet RPC on testnet. If one endpoint is rate-limited, refuses the request or times out, the next one is tried, and an endpoint that failed is left alone for a while. The panel keeps the last good result for the browser tab, so reopening it shows that result straight away, marked “Cached … ago” until a fresh check finishes. A small badge at the top says Live, Cached … ago, or Unavailable. The page also reads the finalized epoch from that RPC to notice when the index is still reporting the previous epoch. No key or wallet is used.
 
 Limits:
 

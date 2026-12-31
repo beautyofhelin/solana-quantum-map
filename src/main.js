@@ -52,7 +52,7 @@ const state = {
     group: "mainnet",
     testCluster: "devnet",
     timer: 0,
-    ticker: 0,
+    ageTimer: 0,
     seq: 0,
     fixture: null,
     cache: {},
