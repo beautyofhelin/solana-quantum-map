@@ -21,6 +21,11 @@ export const CLUSTERS = {
     apiBase: "https://mainnet.afterglow.blueshift.gg/api",
     rpcUrl: "https://solana-rpc.publicnode.com",
     rpcLabel: "Publicnode RPC",
+    rpcEndpoints: [
+      { url: "https://solana-rpc.publicnode.com", label: "Publicnode", batch: true },
+      { url: "https://solana-mainnet.gateway.tatum.io", label: "Tatum", batch: false },
+      { url: "https://solana.api.pocket.network", label: "Pocket Network", batch: false },
+    ],
     explorerCluster: null,
     genesisHash: MAINNET_GENESIS_HASH,
     isTest: false,
@@ -31,6 +36,10 @@ export const CLUSTERS = {
     apiBase: "https://devnet.afterglow.blueshift.gg/api",
     rpcUrl: "https://api.devnet.solana.com",
     rpcLabel: "Solana Devnet RPC",
+    rpcEndpoints: [
+      { url: "https://api.devnet.solana.com", label: "Solana devnet RPC", batch: true },
+      { url: "https://solana-devnet.gateway.tatum.io", label: "Tatum devnet", batch: false },
+    ],
     explorerCluster: "devnet",
     genesisHash: null,
     isTest: true,
@@ -41,6 +50,9 @@ export const CLUSTERS = {
     apiBase: "https://testnet.afterglow.blueshift.gg/api",
     rpcUrl: "https://api.testnet.solana.com",
     rpcLabel: "Solana Testnet RPC",
+    rpcEndpoints: [
+      { url: "https://api.testnet.solana.com", label: "Solana testnet RPC", batch: true },
+    ],
     explorerCluster: "testnet",
     genesisHash: null,
     isTest: true,
@@ -51,11 +63,197 @@ export const CLUSTERS = {
     apiBase: "https://edgenet.afterglow.blueshift.gg/api",
     rpcUrl: null,
     rpcLabel: null,
+    rpcEndpoints: [],
     explorerCluster: null,
     genesisHash: null,
     isTest: true,
   },
 };
+
+const RPC_ATTEMPT_TIMEOUT_MS = 4_500;
+const RPC_BUDGET_MS = 9_000;
+const RPC_BACKOFF_BASE_MS = 5_000;
+const RPC_BACKOFF_MAX_MS = 120_000;
+const BLOCK_TIME_TTL_MS = 6 * 60 * 60_000;
+
+/** Per-endpoint health: failures in a row and the time until which the endpoint is skipped. */
+const rpcHealth = new Map();
+/** Logical in-flight RPC requests, so identical calls share one network request. */
+const rpcInflight = new Map();
+/** Block times never change once final, so they are remembered for the visit. */
+const blockTimeCache = new Map();
+const rpcCursor = new Map();
+
+export function resetRpcState() {
+  rpcHealth.clear();
+  rpcInflight.clear();
+  blockTimeCache.clear();
+  rpcCursor.clear();
+}
+
+export function rpcHealthSnapshot() {
+  return [...rpcHealth.entries()].map(([url, h]) => ({ url, ...h }));
+}
+
+function healthFor(url) {
+  if (!rpcHealth.has(url)) rpcHealth.set(url, { failures: 0, cooldownUntil: 0, lastError: null });
+  return rpcHealth.get(url);
+}
+
+function parseRetryAfter(res) {
+  const raw = res?.headers?.get?.("retry-after");
+  if (!raw) return 0;
+  const secs = Number(raw);
+  if (Number.isFinite(secs)) return Math.max(0, secs * 1000);
+  const at = Date.parse(raw);
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : 0;
+}
+
+function markFailure(url, kind, retryAfterMs = 0) {
+  const h = healthFor(url);
+  h.failures += 1;
+  h.lastError = kind;
+  // 403 means this endpoint refuses browser traffic, so rest it longer than a rate limit.
+  const base = kind === "forbidden" ? RPC_BACKOFF_BASE_MS * 6 : RPC_BACKOFF_BASE_MS;
+  const exp = Math.min(base * 2 ** (h.failures - 1), RPC_BACKOFF_MAX_MS);
+  const jitter = Math.random() * exp * 0.3;
+  h.cooldownUntil = Date.now() + Math.max(exp + jitter, Math.min(retryAfterMs, RPC_BACKOFF_MAX_MS));
+}
+
+function markSuccess(url) {
+  const h = healthFor(url);
+  h.failures = 0;
+  h.cooldownUntil = 0;
+  h.lastError = null;
+}
+
+class RpcError extends Error {
+  constructor(message, kind, retryAfterMs = 0) {
+    super(message);
+    this.kind = kind;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+async function postRpc(url, body, fetchImpl, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    let res;
+    try {
+      res = await fetchImpl(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+        cache: "no-store",
+      });
+    } catch (err) {
+      if (err?.name === "AbortError") throw new RpcError("Timed out", "timeout");
+      throw new RpcError(err?.message || "Network error", "network");
+    }
+    if (!res.ok) {
+      const kind = res.status === 429 ? "rate-limited" : res.status === 403 || res.status === 401 ? "forbidden" : "http";
+      throw new RpcError(`HTTP ${res.status}`, kind, parseRetryAfter(res));
+    }
+    try {
+      return await res.json();
+    } catch (err) {
+      if (err?.name === "AbortError") throw new RpcError("Timed out", "timeout");
+      throw new RpcError("Unreadable RPC response", "bad-response");
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function endpointsFor(cluster) {
+  if (Array.isArray(cluster.rpcEndpoints) && cluster.rpcEndpoints.length) return cluster.rpcEndpoints;
+  return cluster.rpcUrl ? [{ url: cluster.rpcUrl, label: cluster.rpcLabel || "Public RPC", batch: true }] : [];
+}
+
+/** Endpoints in rotating order, healthy ones first; cooling ones only if nothing else is left. */
+function orderedEndpoints(cluster) {
+  const list = endpointsFor(cluster);
+  if (!list.length) return [];
+  const start = (rpcCursor.get(cluster.id) || 0) % list.length;
+  const rotated = list.map((_, i) => list[(start + i) % list.length]);
+  const now = Date.now();
+  const ready = rotated.filter((e) => healthFor(e.url).cooldownUntil <= now);
+  const cooling = rotated.filter((e) => healthFor(e.url).cooldownUntil > now)
+    .sort((a, b) => healthFor(a.url).cooldownUntil - healthFor(b.url).cooldownUntil);
+  // When every endpoint is resting, probe only the one that rests the shortest time,
+  // so a limited provider is not hit by every call.
+  return ready.length ? ready : cooling.slice(0, 1);
+}
+
+/** Sends a batch one call at a time and tags each answer with its request id. */
+async function splitBatch(url, body, fetchImpl, timeoutMs) {
+  const answers = await Promise.all(body.map((item) => postRpc(url, item, fetchImpl, timeoutMs).catch((err) => {
+    // The account read decides whether this endpoint works; a failed side call (epoch) is just missing.
+    if (item.method === "getAccountInfo") throw err;
+    return { error: { message: err?.message || "RPC request failed" } };
+  })));
+  return answers.map((answer, i) => (answer && typeof answer === "object" && !Array.isArray(answer) ? { ...answer, id: body[i].id } : answer));
+}
+
+function isRateLimitPayload(payload) {
+  const items = Array.isArray(payload) ? payload : [payload];
+  return items.some((item) => item?.error && (item.error.code === 429 || item.error.code === -32029 || /too many requests|rate limit/i.test(item.error.message || "")));
+}
+
+/**
+ * Sends one JSON-RPC body (object or batch array) through the endpoint rotation.
+ * Returns { payload, endpoint }. Throws when no endpoint answered in time.
+ */
+async function rpcTransport(cluster, body, fetchImpl, timeoutMs = RPC_ATTEMPT_TIMEOUT_MS) {
+  const key = cluster.id + ":" + JSON.stringify(body);
+  if (rpcInflight.has(key)) return rpcInflight.get(key);
+  const task = (async () => {
+    const deadline = Date.now() + RPC_BUDGET_MS;
+    const candidates = orderedEndpoints(cluster);
+    let lastError = new RpcError("No public browser RPC for this cluster", "none");
+    for (const endpoint of candidates) {
+      const remaining = deadline - Date.now();
+      if (remaining < 800) break;
+      const isBatch = Array.isArray(body);
+      try {
+        let payload;
+        if (isBatch && endpoint.batch === false) {
+          payload = await splitBatch(endpoint.url, body, fetchImpl, Math.min(timeoutMs, remaining));
+        } else {
+          let batchRefused = false;
+          try {
+            payload = await postRpc(endpoint.url, body, fetchImpl, Math.min(timeoutMs, remaining));
+            if (isBatch && !Array.isArray(payload) && isRateLimitPayload(payload)) throw new RpcError("HTTP 429", "rate-limited");
+            batchRefused = isBatch && !Array.isArray(payload);
+          } catch (err) {
+            // A rate limit, a refusal or a timeout is not retried on the same endpoint.
+            // Any other failure of a batch request gets one try as separate calls.
+            const kind = err instanceof RpcError ? err.kind : "network";
+            if (!isBatch || ["rate-limited", "forbidden", "timeout"].includes(kind)) throw err;
+            batchRefused = true;
+          }
+          if (batchRefused) {
+            // Endpoint refused the batch: ask one call at a time.
+            payload = await splitBatch(endpoint.url, body, fetchImpl, Math.min(timeoutMs, Math.max(800, deadline - Date.now())));
+          }
+        }
+        if (isRateLimitPayload(payload)) throw new RpcError("HTTP 429", "rate-limited");
+        markSuccess(endpoint.url);
+        const list = endpointsFor(cluster);
+        rpcCursor.set(cluster.id, (list.indexOf(endpoint) + 1) % list.length);
+        return { payload, endpoint };
+      } catch (err) {
+        lastError = err instanceof RpcError ? err : new RpcError(err?.message || "RPC request failed", "network");
+        markFailure(endpoint.url, lastError.kind, lastError.retryAfterMs);
+      }
+    }
+    throw lastError;
+  })().finally(() => rpcInflight.delete(key));
+  rpcInflight.set(key, task);
+  return task;
+}
 
 const BASE58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -269,30 +467,17 @@ async function fetchJsonWithTimeout(url, init, fetchImpl, timeoutMs = REQUEST_TI
 async function fetchRpcLatest(cluster, fetchImpl) {
   if (!cluster.rpcUrl) return { ok: false, skipped: true, error: "No public browser RPC for this cluster" };
   try {
-    const payload = await fetchJsonWithTimeout(
-      cluster.rpcUrl,
+    const { payload, endpoint } = await rpcTransport(
+      cluster,
       {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "getAccountInfo",
-          params: [AFTERGLOW_LATEST_PDA, { encoding: "base64", commitment: "finalized" }],
-        }),
+        jsonrpc: "2.0",
+        id: 1,
+        method: "getAccountInfo",
+        params: [AFTERGLOW_LATEST_PDA, { encoding: "base64", commitment: "finalized" }],
       },
       fetchImpl,
     );
-    if (payload?.error) {
-      return { ok: false, error: payload.error.message || "RPC error" };
-    }
-    const account = payload?.result?.value;
-    if (!account) {
-      return { ok: true, initialized: false, hasCheckpoint: false, contextSlot: payload?.result?.context?.slot ?? null };
-    }
-    const parsed = parseLatestAccount(account.owner, account.data?.[0], cluster.genesisHash);
-    if (!parsed.ok) return parsed;
-    return { ...parsed, contextSlot: payload?.result?.context?.slot ?? null };
+    return { ...parseLatestPayload(payload, cluster), endpoint: endpoint.label };
   } catch (err) {
     return { ok: false, error: err?.message || "RPC request failed" };
   }
@@ -300,27 +485,23 @@ async function fetchRpcLatest(cluster, fetchImpl) {
 
 async function fetchRpcBlockTime(cluster, slot, fetchImpl) {
   if (!cluster.rpcUrl || !slot || slot <= 0) return null;
+  const cacheKey = cluster.id + ":" + slot;
+  const cached = blockTimeCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < BLOCK_TIME_TTL_MS) return cached.time;
   try {
-    const payload = await fetchJsonWithTimeout(
-      cluster.rpcUrl,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 2,
-          method: "getBlockTime",
-          params: [slot],
-        }),
-      },
+    const { payload } = await rpcTransport(
+      cluster,
+      { jsonrpc: "2.0", id: 2, method: "getBlockTime", params: [slot] },
       fetchImpl,
-      5_000,
     );
-    return typeof payload?.result === "number" ? payload.result : null;
+    const time = typeof payload?.result === "number" ? payload.result : null;
+    if (time) blockTimeCache.set(cacheKey, { time, at: Date.now() });
+    return time;
   } catch {
     return null;
   }
 }
+
 
 
 function isCount(value) {
@@ -355,10 +536,10 @@ async function fetchBlueshiftIndex(cluster, fetchImpl) {
   };
 }
 
-async function rpcCall(cluster, method, params, fetchImpl, timeoutMs = REQUEST_TIMEOUT_MS) {
-  const payload = await fetchJsonWithTimeout(
-    cluster.rpcUrl,
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 3, method, params }) },
+async function rpcCall(cluster, method, params, fetchImpl, timeoutMs = RPC_ATTEMPT_TIMEOUT_MS) {
+  const { payload } = await rpcTransport(
+    cluster,
+    { jsonrpc: "2.0", id: 3, method, params },
     fetchImpl,
     timeoutMs,
   );
@@ -409,46 +590,31 @@ function parseLatestPayload(payload, cluster) {
   return { ...parsed, contextSlot: payload?.result?.context?.slot ?? null };
 }
 
-/** One HTTP request for the Latest account and the finalized epoch, so public RPCs see fewer calls. */
+/** One logical request for the Latest account and the finalized epoch, rotated across public endpoints. */
 async function fetchRpcLatestAndEpoch(cluster, fetchImpl) {
   if (!cluster.rpcUrl) {
     return [{ ok: false, skipped: true, error: "No public browser RPC for this cluster" }, null];
   }
   try {
-    const payload = await fetchJsonWithTimeout(
-      cluster.rpcUrl,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify([
-          { jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [AFTERGLOW_LATEST_PDA, { encoding: "base64", commitment: "finalized" }] },
-          { jsonrpc: "2.0", id: 2, method: "getEpochInfo", params: [{ commitment: "finalized" }] },
-        ]),
-      },
+    const { payload, endpoint } = await rpcTransport(
+      cluster,
+      [
+        { jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [AFTERGLOW_LATEST_PDA, { encoding: "base64", commitment: "finalized" }] },
+        { jsonrpc: "2.0", id: 2, method: "getEpochInfo", params: [{ commitment: "finalized" }] },
+      ],
       fetchImpl,
     );
     if (!Array.isArray(payload)) {
-      const [rpc, chainEpoch] = await Promise.all([fetchRpcLatest(cluster, fetchImpl), fetchRpcEpoch(cluster, fetchImpl)]);
-      return [rpc, chainEpoch];
+      return [{ ok: false, error: "Unexpected RPC response" }, null];
     }
     const latest = payload.find((item) => item && item.id === 1) || null;
     const epochItem = payload.find((item) => item && item.id === 2) || null;
     const rpc = latest ? parseLatestPayload(latest, cluster) : { ok: false, error: "Missing account result" };
+    if (rpc.ok) rpc.endpoint = endpoint.label;
     const chainEpoch = isCount(epochItem?.result?.epoch) ? epochItem.result.epoch : null;
     return [rpc, chainEpoch];
   } catch (err) {
-    // A mock or an RPC that rejects batch requests still gets the two single calls.
-    // A rate limit or timeout is not retried, so a limited RPC is not asked again.
-    const message = err?.message || "";
-    if (err?.name !== "AbortError" && !/HTTP 429|HTTP 5\d\d/.test(message)) {
-      try {
-        const [rpc, chainEpoch] = await Promise.all([fetchRpcLatest(cluster, fetchImpl), fetchRpcEpoch(cluster, fetchImpl)]);
-        return [rpc, chainEpoch];
-      } catch {
-        // fall through
-      }
-    }
-    return [{ ok: false, error: message || "RPC request failed" }, null];
+    return [{ ok: false, error: err?.message || "RPC request failed" }, null];
   }
 }
 
