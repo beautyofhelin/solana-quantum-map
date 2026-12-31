@@ -53,6 +53,7 @@
           </label>
           <button type="button" id="quantum-btn" aria-pressed="false">Quantum constellation</button>
           <button type="button" id="trail-btn" aria-pressed="false">Quantum trail</button>
+          <button type="button" id="afterglow-btn" aria-pressed="false" aria-controls="afterglow">Afterglow</button>
           <button type="button" id="changes-btn" aria-pressed="false">Recent changes</button>
           <button type="button" id="storm-btn" class="storm-btn">Quantum Storm</button>
           <button type="button" id="sound-btn" aria-pressed="false">Sound off</button>
@@ -149,6 +150,28 @@
         </div>
         <p class="panel-note">What each linked proposal would change, its current document status, and what that document itself says is still open or required. No readiness score is calculated.</p>
         <div id="trail-items"></div>
+      </section>
+
+      <section id="afterglow" class="panel ag-panel" aria-labelledby="afterglow-heading" hidden>
+        <div class="ag-sticky">
+          <div class="list-head">
+            <div>
+              <p class="ag-eyebrow">Optional · Experimental · Unaudited</p>
+              <h2 id="afterglow-heading">Afterglow (Blueshift)</h2>
+            </div>
+            <button type="button" id="afterglow-close">Close</button>
+          </div>
+          <div class="ag-tabs" role="tablist" aria-label="Afterglow network">
+            <button type="button" role="tab" id="ag-tab-mainnet" data-ag-group="mainnet" aria-selected="true" aria-controls="afterglow-body">Mainnet</button>
+            <button type="button" role="tab" id="ag-tab-test" data-ag-group="test" aria-selected="false" aria-controls="afterglow-body">Test networks</button>
+          </div>
+          <div id="ag-test-picker" class="ag-subtabs" role="group" aria-label="Choose test network" hidden>
+            <button type="button" data-ag-cluster="devnet" aria-pressed="true">Devnet</button>
+            <button type="button" data-ag-cluster="testnet" aria-pressed="false">Testnet</button>
+            <button type="button" data-ag-cluster="edgenet" aria-pressed="false">Edgenet</button>
+          </div>
+        </div>
+        <div id="afterglow-body" class="ag-body" role="tabpanel" aria-labelledby="ag-tab-mainnet"></div>
       </section>
 
       <section id="star-list" class="list" hidden>

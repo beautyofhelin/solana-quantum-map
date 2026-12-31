@@ -4,6 +4,7 @@ import { nowMs, setClock } from "./clock.js";
 import { loadLiveData } from "./live-data.js";
 import { escapeHtml, safeGithubUrl } from "./safe-html.js";
 import { isShortcut, searchNote, starHistory, statusCounts, statusKey } from "./view-helpers.js";
+import { REFRESH_INTERVAL_MS, fetchClusterSnapshot, renderAfterglowBody } from "./afterglow.js";
 
 const STATUS_SWATCH = {
   Idea: "#8d6a38",
@@ -30,6 +31,15 @@ const state = {
   selected: null,
   clean: false,
   list: false,
+  afterglow: {
+    open: false,
+    group: "mainnet",
+    testCluster: "devnet",
+    timer: 0,
+    seq: 0,
+    fixture: null,
+    cache: {},
+  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -129,6 +139,7 @@ function openCard(id) {
   // One view at a time: an open changes or trail panel would show beside or above the card.
   setChanges(false);
   setTrail(false);
+  setAfterglow(false);
   $("card").hidden = false;
   document.body.classList.add("card-open");
   $("card-kicker").textContent = labelFor(proposal);
@@ -286,6 +297,7 @@ function resetView() {
   setList(false);
   setChanges(false);
   setTrail(false);
+  setAfterglow(false);
   $("quantum-btn")?.setAttribute("aria-pressed", "false");
   $("storm-layer").hidden = true;
   $("storm-labels").hidden = true;
@@ -305,6 +317,7 @@ function setList(on) {
   if (on) {
     setChanges(false);
     setTrail(false);
+    setAfterglow(false);
     if (state.selected) closeCard();
     renderList();
   } else $("star-list").style.bottom = "";
@@ -1121,6 +1134,50 @@ function bindUi() {
   $("changes-close").addEventListener("click", () => setChanges(false));
   $("trail-btn").addEventListener("click", () => setTrail($("trail").hidden));
   $("trail-close").addEventListener("click", () => setTrail(false));
+  $("afterglow-btn").addEventListener("click", () => setAfterglow($("afterglow").hidden));
+  $("afterglow-close").addEventListener("click", () => setAfterglow(false));
+  $("afterglow").addEventListener("click", (event) => {
+    const groupTab = event.target.closest("button[data-ag-group]");
+    if (groupTab) {
+      state.afterglow.group = groupTab.dataset.agGroup;
+      syncAfterglowTabs();
+      renderAfterglowPanel();
+      refreshAfterglow();
+      return;
+    }
+    const clusterBtn = event.target.closest("button[data-ag-cluster]");
+    if (clusterBtn) {
+      state.afterglow.testCluster = clusterBtn.dataset.agCluster;
+      syncAfterglowTabs();
+      renderAfterglowPanel();
+      refreshAfterglow();
+      return;
+    }
+    const actionBtn = event.target.closest("button[data-ag-action]");
+    if (actionBtn?.dataset.agAction === "refresh") {
+      refreshAfterglow();
+      return;
+    }
+    const simdBtn = event.target.closest("button[data-id]");
+    if (simdBtn) openCard(simdBtn.dataset.id);
+  });
+  $("afterglow").querySelector(".ag-tabs")?.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const nextGroup = state.afterglow.group === "mainnet" ? "test" : "mainnet";
+    state.afterglow.group = nextGroup;
+    syncAfterglowTabs();
+    renderAfterglowPanel();
+    refreshAfterglow();
+    $(nextGroup === "mainnet" ? "ag-tab-mainnet" : "ag-tab-test")?.focus();
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") stopAfterglowTimer();
+    else if (state.afterglow.open) {
+      refreshAfterglow();
+      startAfterglowTimer();
+    }
+  });
   $("opening-skip").addEventListener("click", skipOpening);
   $("changes").addEventListener("click", (event) => {
     const range = event.target.closest("button[data-days]");
@@ -1173,6 +1230,7 @@ function bindUi() {
     if (event.key === "q" || event.key === "Q") toggleConstellation();
     if (event.key === "c" || event.key === "C") setChanges($("changes").hidden);
     if (event.key === "t" || event.key === "T") setTrail($("trail").hidden);
+    if (event.key === "a" || event.key === "A") setAfterglow($("afterglow").hidden);
     if (event.key === "Escape") skipOpening();
     if (event.key === " ") {
       event.preventDefault();
@@ -1205,6 +1263,7 @@ function setChanges(on) {
   $("changes-btn")?.setAttribute("aria-pressed", on ? "true" : "false");
   if (on) {
     setTrail(false);
+    setAfterglow(false);
     if (state.list) setList(false);
     if (state.selected) closeCard();
     renderChanges();
@@ -1218,9 +1277,121 @@ function setTrail(on) {
   $("trail-btn")?.setAttribute("aria-pressed", on ? "true" : "false");
   if (on) {
     setChanges(false);
+    setAfterglow(false);
     if (state.list) setList(false);
     if (state.selected) closeCard();
     renderTrail();
+  }
+}
+
+function activeAfterglowCluster() {
+  return state.afterglow.group === "test" ? state.afterglow.testCluster : "mainnet";
+}
+
+function stopAfterglowTimer() {
+  if (state.afterglow.timer) {
+    clearInterval(state.afterglow.timer);
+    state.afterglow.timer = 0;
+  }
+}
+
+function startAfterglowTimer() {
+  stopAfterglowTimer();
+  if (!state.afterglow.open || document.visibilityState === "hidden") return;
+  state.afterglow.timer = setInterval(() => {
+    if (state.afterglow.open && document.visibilityState !== "hidden" && !state.afterglow.fixture) {
+      refreshAfterglow();
+    }
+  }, REFRESH_INTERVAL_MS);
+}
+
+function syncAfterglowTabs() {
+  const isTest = state.afterglow.group === "test";
+  $("ag-tab-mainnet")?.setAttribute("aria-selected", isTest ? "false" : "true");
+  $("ag-tab-test")?.setAttribute("aria-selected", isTest ? "true" : "false");
+  $("afterglow-body")?.setAttribute("aria-labelledby", isTest ? "ag-tab-test" : "ag-tab-mainnet");
+  const picker = $("ag-test-picker");
+  if (picker) {
+    picker.hidden = !isTest;
+    for (const btn of picker.querySelectorAll("button[data-ag-cluster]")) {
+      btn.setAttribute("aria-pressed", btn.dataset.agCluster === state.afterglow.testCluster ? "true" : "false");
+    }
+  }
+}
+
+function renderAfterglowPanel() {
+  const body = $("afterglow-body");
+  if (!body) return;
+  const clusterId = activeAfterglowCluster();
+  const availableSimds = new Set((state.data?.proposals || []).map((p) => p.id));
+
+  if (state.afterglow.fixture) {
+    body.innerHTML = renderAfterglowBody({
+      clusterId,
+      ...state.afterglow.fixture,
+      availableSimds,
+    });
+    return;
+  }
+
+  const entry = state.afterglow.cache[clusterId] || { snapshot: null, loading: false, lastGoodAt: null, error: false };
+  body.innerHTML = renderAfterglowBody({
+    clusterId,
+    snapshot: entry.snapshot,
+    loading: entry.loading,
+    lastGoodAt: entry.lastGoodAt,
+    error: entry.error,
+    availableSimds,
+  });
+}
+
+async function refreshAfterglow() {
+  if (state.afterglow.fixture) {
+    renderAfterglowPanel();
+    return;
+  }
+  const clusterId = activeAfterglowCluster();
+  const entry = state.afterglow.cache[clusterId] || { snapshot: null, loading: false, lastGoodAt: null, error: false };
+  state.afterglow.cache[clusterId] = entry;
+  entry.loading = true;
+  if (!entry.snapshot) renderAfterglowPanel();
+
+  const seq = ++state.afterglow.seq;
+  const result = await fetchClusterSnapshot(clusterId);
+  if (seq !== state.afterglow.seq && activeAfterglowCluster() !== clusterId) {
+    // Still cache the result for that cluster, just don't clobber another tab's render.
+  }
+  entry.loading = false;
+  if (result.ok) {
+    entry.snapshot = result;
+    entry.lastGoodAt = result.fetchedAt;
+    entry.error = false;
+  } else {
+    entry.error = true;
+  }
+  if (state.afterglow.open && activeAfterglowCluster() === clusterId) {
+    renderAfterglowPanel();
+  }
+}
+
+function setAfterglow(on) {
+  const wasOpen = state.afterglow.open;
+  state.afterglow.open = on;
+  $("afterglow").hidden = !on;
+  $("afterglow-btn")?.setAttribute("aria-pressed", on ? "true" : "false");
+  if (on) {
+    setChanges(false);
+    setTrail(false);
+    if (state.list) setList(false);
+    if (state.selected) closeCard();
+    syncAfterglowTabs();
+    renderAfterglowPanel();
+    if (!wasOpen) {
+      refreshAfterglow();
+      startAfterglowTimer();
+    }
+  } else {
+    stopAfterglowTimer();
   }
 }
 
@@ -1352,6 +1523,11 @@ async function main() {
     openCard,
     showChanges: () => setChanges(true),
     showTrail: () => setTrail(true),
+    showAfterglow: () => setAfterglow(true),
+    setAfterglowFixture(fixture) {
+      state.afterglow.fixture = fixture || null;
+      if (state.afterglow.open) renderAfterglowPanel();
+    },
     skipOpening,
     runStorm,
     focusQuantum: () => showConstellation(),

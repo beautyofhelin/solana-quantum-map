@@ -1,0 +1,287 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  AFTERGLOW_LATEST_PDA,
+  AFTERGLOW_PROGRAM_ID,
+  LATEST_DISC,
+  LATEST_LEN,
+  MAINNET_GENESIS_HASH,
+  encodeBase58,
+  explorerUrl,
+  fetchClusterSnapshot,
+  parseLatestAccount,
+  renderAfterglowBody,
+} from "../src/afterglow.js";
+
+// Base58 decoder for building realistic binary fixtures in tests.
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function decodeBase58(str, expectedLen = 32) {
+  let num = 0n;
+  for (const ch of str) {
+    const idx = B58.indexOf(ch);
+    if (idx < 0) throw new Error(`Invalid base58 char ${ch}`);
+    num = num * 58n + BigInt(idx);
+  }
+  const bytes = [];
+  while (num > 0n) {
+    bytes.push(Number(num & 0xffn));
+    num >>= 8n;
+  }
+  bytes.reverse();
+  let leadingZeros = 0;
+  for (const ch of str) {
+    if (ch === "1") leadingZeros += 1;
+    else break;
+  }
+  const out = new Uint8Array(Math.max(expectedLen, leadingZeros + bytes.length));
+  out.set(bytes, out.length - bytes.length);
+  return out;
+}
+
+function buildLatestFixture({
+  slot = 488500032,
+  messageSlot = slot,
+  quorum = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+  genesisHash = MAINNET_GENESIS_HASH,
+  bankHashHex = "ab".repeat(32),
+  domain = "afterglow-attestation",
+  version = 2,
+  bump = 255,
+} = {}) {
+  const buf = new Uint8Array(LATEST_LEN);
+  buf.set(LATEST_DISC, 0);
+  const view = new DataView(buf.buffer);
+  view.setBigUint64(8, BigInt(slot), true);
+  buf.set(decodeBase58(quorum, 32), 16);
+  buf.set(new Uint8Array(32).fill(0xcd), 48);
+  buf[80] = bump;
+
+  const msgOff = 81;
+  for (let i = 0; i < domain.length; i += 1) buf[msgOff + i] = domain.charCodeAt(i);
+  buf[msgOff + 21] = version;
+  buf.set(decodeBase58(genesisHash, 32), msgOff + 22);
+  view.setBigUint64(msgOff + 54, BigInt(messageSlot), true);
+  for (let i = 0; i < 32; i += 1) {
+    buf[msgOff + 62 + i] = parseInt(bankHashHex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return Buffer.from(buf).toString("base64");
+}
+
+test("parseLatestAccount decodes an empty mainnet Latest PDA accurately", () => {
+  // Exact live bytes observed on mainnet Latest PDA before any finalized checkpoint.
+  const emptyBuf = new Uint8Array(LATEST_LEN);
+  emptyBuf.set(LATEST_DISC, 0);
+  emptyBuf[80] = 255;
+  const parsed = parseLatestAccount(AFTERGLOW_PROGRAM_ID, Buffer.from(emptyBuf).toString("base64"), MAINNET_GENESIS_HASH);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.initialized, true);
+  assert.equal(parsed.hasCheckpoint, false);
+  assert.equal(parsed.slot, 0);
+  assert.equal(parsed.consistent, true);
+});
+
+test("parseLatestAccount decodes a populated Latest checkpoint fixture and checks consistency", () => {
+  const quorum = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+  const bankHashHex = "1234567890abcdef".repeat(4);
+  const b64 = buildLatestFixture({ slot: 488500032, quorum, bankHashHex });
+  const parsed = parseLatestAccount(AFTERGLOW_PROGRAM_ID, b64, MAINNET_GENESIS_HASH);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.hasCheckpoint, true);
+  assert.equal(parsed.slot, 488500032);
+  assert.equal(parsed.quorum, quorum);
+  assert.equal(parsed.genesisHash, MAINNET_GENESIS_HASH);
+  assert.equal(parsed.bankHash, bankHashHex);
+  assert.equal(parsed.consistent, true);
+  assert.equal(encodeBase58(decodeBase58(quorum, 32)), quorum);
+});
+
+test("parseLatestAccount rejects bad owner, length, discriminator, and flags genesis/slot mismatch", () => {
+  const b64 = buildLatestFixture();
+  assert.equal(parseLatestAccount("11111111111111111111111111111111", b64).ok, false);
+  assert.equal(parseLatestAccount(AFTERGLOW_PROGRAM_ID, Buffer.alloc(10).toString("base64")).ok, false);
+
+  const badDisc = Buffer.from(b64, "base64");
+  badDisc[0] ^= 0xff;
+  assert.equal(parseLatestAccount(AFTERGLOW_PROGRAM_ID, badDisc.toString("base64")).ok, false);
+
+  const wrongGenesis = parseLatestAccount(AFTERGLOW_PROGRAM_ID, b64, "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG");
+  assert.equal(wrongGenesis.ok, true);
+  assert.equal(wrongGenesis.genesisMatches, false);
+  assert.equal(wrongGenesis.consistent, false);
+
+  const slotMismatch = parseLatestAccount(AFTERGLOW_PROGRAM_ID, buildLatestFixture({ slot: 100, messageSlot: 164 }), MAINNET_GENESIS_HASH);
+  assert.equal(slotMismatch.ok, true);
+  assert.equal(slotMismatch.slotMatches, false);
+  assert.equal(slotMismatch.consistent, false);
+});
+
+test("fetchClusterSnapshot merges Blueshift index and direct RPC Latest PDA with graceful fallback", async () => {
+  const bankHash = "fe".repeat(32);
+  const b64 = buildLatestFixture({ slot: 488500032, bankHashHex: bankHash });
+
+  // 1. Both API and RPC succeed with a populated checkpoint
+  const okFetch = async (url, init) => {
+    if (String(url).includes("/v1/summary")) {
+      return {
+        ok: true,
+        json: async () => ({
+          epoch: 1131,
+          registered_validators: 64,
+          locked_validators: 42,
+          total_validators: 639,
+          registered_stake_pct: 63.4,
+          locked_stake_pct: 48.2,
+          latest_finalized_slot: 488500032,
+          latest_pq_final_slot: null,
+        }),
+      };
+    }
+    if (String(url).includes("/v1/checkpoints")) {
+      return {
+        ok: true,
+        json: async () => ([
+          {
+            slot: 488500032,
+            epoch: 1131,
+            bank_hash: bankHash,
+            quorum: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+            signers: 58,
+            signed_stake_pct: 61.42,
+            locked_stake_pct: 48.2,
+            pq_final: false,
+            txs: ["5abc1234567890"],
+          },
+        ]),
+      };
+    }
+    if (String(url).includes("/v1/pending")) return { ok: true, json: async () => ([]) };
+    const body = JSON.parse(init.body);
+    if (body.method === "getAccountInfo") {
+      return {
+        ok: true,
+        json: async () => ({
+          result: {
+            context: { slot: 488500050 },
+            value: { owner: AFTERGLOW_PROGRAM_ID, data: [b64, "base64"] },
+          },
+        }),
+      };
+    }
+    if (body.method === "getBlockTime") {
+      return { ok: true, json: async () => ({ result: 1798730000 }) };
+    }
+    throw new Error("Unexpected fetch");
+  };
+
+  const snap = await fetchClusterSnapshot("mainnet", okFetch);
+  assert.equal(snap.ok, true);
+  assert.equal(snap.rpcCrossCheck, "matches");
+  assert.equal(snap.latestSlot, 488500032);
+  assert.equal(snap.blockTime, 1798730000);
+
+  // 2. RPC fails (429), API still succeeds -> graceful fallback
+  const rpcDownFetch = async (url) => {
+    if (String(url).includes("publicnode")) return { ok: false, status: 429 };
+    return okFetch(url, { body: "{}" });
+  };
+  const fallbackSnap = await fetchClusterSnapshot("mainnet", rpcDownFetch);
+  assert.equal(fallbackSnap.ok, true);
+  assert.equal(fallbackSnap.api.ok, true);
+  assert.equal(fallbackSnap.rpc.ok, false);
+  assert.equal(fallbackSnap.rpcCrossCheck, "unavailable");
+
+  // 3. Both fail -> ok: false, no invented zeros
+  const allDown = async () => ({ ok: false, status: 503 });
+  const errSnap = await fetchClusterSnapshot("mainnet", allDown);
+  assert.equal(errSnap.ok, false);
+});
+
+test("renderAfterglowBody renders honest empty mainnet, populated fixture, test network, and error states", () => {
+  // Empty mainnet state
+  const emptyHtml = renderAfterglowBody({
+    clusterId: "mainnet",
+    snapshot: {
+      ok: true,
+      fetchedAt: 1798727000000,
+      rpcCrossCheck: "empty",
+      api: {
+        ok: true,
+        summary: {
+          epoch: 1130,
+          registered_validators: 0,
+          locked_validators: 0,
+          total_validators: 639,
+          registered_stake_pct: 0,
+          locked_stake_pct: 0,
+        },
+        checkpoints: [],
+        pending: [],
+      },
+      rpc: { ok: true, initialized: true, hasCheckpoint: false },
+    },
+  });
+  assert.match(emptyHtml, /Deployed on mainnet. No finalized checkpoints yet./);
+  assert.match(emptyHtml, new RegExp('0 <span class="ag-dim">/ 639</span>'));
+  assert.match(emptyHtml, /Alpenglow does not wait for Afterglow/);
+  assert.match(emptyHtml, /SIMD-0759/);
+
+  // Populated fixture state
+  const liveHtml = renderAfterglowBody({
+    clusterId: "mainnet",
+    snapshot: {
+      ok: true,
+      fetchedAt: 1798730010000,
+      latestSlot: 488500032,
+      blockTime: 1798730000,
+      rpcCrossCheck: "matches",
+      api: {
+        ok: true,
+        summary: {
+          epoch: 1131,
+          registered_validators: 64,
+          locked_validators: 42,
+          total_validators: 639,
+          registered_stake_pct: 63.4,
+          locked_stake_pct: 48.2,
+        },
+        checkpoints: [
+          {
+            slot: 488500032,
+            epoch: 1131,
+            bank_hash: "ab".repeat(32),
+            quorum: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+            signers: 58,
+            signed_stake_pct: 61.42,
+            locked_stake_pct: 48.2,
+            pq_final: false,
+            txs: ["5abc1234567890"],
+          },
+        ],
+        pending: [],
+      },
+      rpc: { ok: true, initialized: true, hasCheckpoint: true, slot: 488500032, consistent: true },
+    },
+  });
+  assert.match(liveHtml, /488,500,032/);
+  assert.match(liveHtml, /61.42%/);
+  assert.match(liveHtml, /48.2%/);
+  assert.match(liveHtml, /Matches onchain Latest account/);
+  assert.match(liveHtml, new RegExp("explorer\\.solana\\.com/tx/5abc1234567890"));
+  assert.match(liveHtml, /Recent finalized checkpoints/);
+
+  // Error state: must say Data unavailable + last good time, NEVER fake zeros
+  const errorHtml = renderAfterglowBody({
+    clusterId: "mainnet",
+    error: true,
+    lastGoodAt: 1798727000000,
+  });
+  assert.match(errorHtml, /Data unavailable/);
+  assert.match(errorHtml, /Last successful update:/);
+  assert.doesNotMatch(errorHtml, /Registered validators/);
+  assert.doesNotMatch(errorHtml, new RegExp('0 / 639'));
+
+  // Explorer URLs
+  assert.equal(explorerUrl("address", AFTERGLOW_LATEST_PDA, "mainnet"), `https://explorer.solana.com/address/${AFTERGLOW_LATEST_PDA}`);
+  assert.equal(explorerUrl("block", 539135872, "devnet"), "https://explorer.solana.com/block/539135872?cluster=devnet");
+  assert.equal(explorerUrl("block", 3608128, "edgenet"), null);
+});
