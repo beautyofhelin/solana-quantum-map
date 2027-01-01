@@ -1998,6 +1998,12 @@ export class Galaxy {
   }
 
   loop() {
+    // The historical atlas covers the whole map; don't spend frames drawing behind it.
+    if (document.body.classList.contains("timeline-open")) {
+      this.lastNow = nowMs();
+      this.raf = requestAnimationFrame(() => this.loop());
+      return;
+    }
     const now = nowMs();
     const dt = Math.min(0.05, (now - (this.lastNow || now)) / 1000 || 0.016);
     this.lastNow = now;

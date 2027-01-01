@@ -30,6 +30,7 @@
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="alternate" type="application/atom+xml" title="Solana Quantum Map recent changes" href="./feed.xml" />
     <link rel="stylesheet" href="./src/styles.css" />
+    <link rel="stylesheet" href="./src/timeline.css" />
   </head>
   <body>
     <script>
@@ -60,6 +61,7 @@
             <button type="button" id="trail-btn" aria-pressed="false" title="Quantum trail (T)">Trail</button>
             <button type="button" id="afterglow-btn" aria-pressed="false" aria-controls="afterglow" title="Afterglow post-quantum finality (A)">Afterglow</button>
             <button type="button" id="changes-btn" aria-pressed="false" aria-controls="changes" title="Recent repository changes (C)">Changes <span id="changes-badge" class="nav-badge" hidden></span></button>
+            <button type="button" id="timeline-btn" aria-haspopup="dialog" aria-expanded="false" aria-controls="timeline" title="Historical atlas of proposal status changes (Y)">History</button>
             <button type="button" id="list-btn" aria-pressed="false" aria-controls="star-list" title="Proposal list (L)">List</button>
             <button type="button" id="storm-btn" class="storm-btn" title="Play Quantum Storm illustration">Storm</button>
             <button type="button" id="sound-btn" aria-pressed="false" title="Toggle ambient sound (M)">Sound off</button>
@@ -147,6 +149,7 @@
         <p><a id="card-link" href="#" target="_blank" rel="noopener noreferrer">Open the original document</a></p>
         <p><button type="button" id="copy-link">Copy link to this star</button></p>
         <p><button type="button" id="card-compare">Compare with another proposal</button></p>
+        <p><button type="button" id="card-timeline">Explore this proposal in History</button></p>
       </article>
 
       <section id="compare" class="compare" role="dialog" aria-modal="true" aria-labelledby="compare-heading" hidden>
@@ -200,6 +203,7 @@
             </div>
           </div>
         </div>
+        <p class="panel-note"><button type="button" id="changes-timeline">Explore the full history of proposal statuses</button></p>
         <ol id="changes-items" class="changes-list"></ol>
       </section>
 

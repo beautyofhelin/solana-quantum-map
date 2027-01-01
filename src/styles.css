@@ -2637,3 +2637,12 @@ body.compare-open { overflow: hidden; }
 .tools-strip-wrap.can-right .tools-strip { mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent); }
 .tools-strip-wrap.can-left .tools-strip { mask-image: linear-gradient(to right, transparent, #000 22px); -webkit-mask-image: linear-gradient(to right, transparent, #000 22px); }
 .tools-strip-wrap.can-left.can-right .tools-strip { mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 22px), transparent); -webkit-mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 22px), transparent); }
+
+/* Keep the main search box inside narrow landscape screens. */
+@media (max-height: 500px) and (orientation: landscape) and (max-width: 1000px) {
+  .tools .search input, .search input {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+  }
+}

@@ -16,6 +16,7 @@ import {
   summarizeChanges,
 } from "./view-helpers.js";
 import { buildDependencyMap, connectionDescription, declaredEdges, dependencyConnections, dependencySummary, renderDependencySvg } from "./dependency-map.js";
+import { createTimeline } from "./timeline.js";
 import { compareToken, parseCompareParam, pickerMatches, renderCompareBody, resolveProposal, shortLabel, proposalTitle, statusText } from "./compare.js";
 import { REFRESH_INTERVAL_MS, SNAPSHOT_FRESH_MS, afterglowShareUrl, fetchClusterSnapshot, formatAge, readStoredSnapshot, refreshButtonState, renderAfterglowBody, storeSnapshot } from "./afterglow.js";
 
@@ -1545,6 +1546,7 @@ function bindUi() {
       return;
     }
     if (!isShortcut(event)) return;
+    if (state.timeline?.isOpen()) return;
     if (state.compare?.open) {
       if (event.key === "Escape") closeCompare();
       return;
@@ -1555,6 +1557,7 @@ function bindUi() {
     if (event.key === "l" || event.key === "L") setList(!state.list);
     if (event.key === "m" || event.key === "M") toggleSound();
     if (event.key === "q" || event.key === "Q") toggleConstellation();
+    if ((event.key === "y" || event.key === "Y") && !event.repeat) state.timeline?.open();
     if (event.key === "c" || event.key === "C") setChanges($("changes").hidden);
     if (event.key === "t" || event.key === "T") setTrail($("trail").hidden);
     if (event.key === "a" || event.key === "A") setAfterglow($("afterglow").hidden);
@@ -2275,6 +2278,46 @@ function bindCompare() {
   });
 }
 
+/* ---------- Historical atlas ---------- */
+function bindTimeline() {
+  state.timeline = createTimeline({
+    snapshot: state.data,
+    history: state.history,
+    beforeOpen(fromCard) {
+      skipOpening();
+      if (state.playing) $("play-btn").click();
+      if (state.selected && !fromCard) closeCard();
+      if (state.selected && fromCard) {
+        $("card").hidden = true;
+        document.body.classList.remove("card-open");
+      }
+      setChanges(false);
+      setTrail(false);
+      setAfterglow(false);
+      if (state.list) setList(false);
+    },
+    onClose(fromCard) {
+      if (fromCard && state.data.proposals.some((p) => p.id === fromCard)) {
+        openCard(fromCard);
+        $("card-timeline")?.focus({ preventScroll: true });
+      } else if (!webglOk() && !state.selected) {
+        setList(true);
+      }
+    },
+    openProposal(id) {
+      state.selected = null;
+      openCard(id);
+      $("card-close")?.focus({ preventScroll: true });
+    },
+    copy: copyText,
+  });
+  $("timeline-btn").addEventListener("click", () => state.timeline.open());
+  $("changes-timeline").addEventListener("click", () => state.timeline.open());
+  $("card-timeline").addEventListener("click", () => {
+    if (state.selected) state.timeline.open({ fromCard: state.selected });
+  });
+}
+
 async function main() {
   const live = await loadLiveData();
   state.data = live.snapshot;
@@ -2314,6 +2357,7 @@ async function main() {
   updateChangesBadge();
   bindUi();
   bindCompare();
+  bindTimeline();
   bindStripScroll();
 
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -2361,6 +2405,7 @@ async function main() {
     setChanges(true);
     $("changes-close")?.focus({ preventScroll: true });
   }
+  if (params().get("panel") === "timeline" && compareRaw == null) state.timeline.open({ initial: true });
   if (params().get("storm") === "1") runStorm();
 
   setInterval(tickPlay, 50);
