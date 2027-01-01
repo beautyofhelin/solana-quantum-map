@@ -507,3 +507,6 @@
   .timeline .tl-legend button { min-height: 26px; padding: 1px 6px; }
   .tl-filters { padding-top: 4px; padding-bottom: 4px; }
 }
+
+/* Keep the date controls in the page flow so they never cover the busiest-days row. */
+.tl-transport { position: static; box-shadow: none; }
